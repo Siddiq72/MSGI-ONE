@@ -30,6 +30,7 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Profile, Connection, IntentTag } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
 
 const INTENT_TAGS: { label: string; value: IntentTag }[] = [
   { label: 'Mentorship', value: 'mentorship' },
@@ -240,7 +241,7 @@ export default function PublicProfileScreen() {
   }
 
   const isVerified = profile.role === 'alumni' && profile.verification_status === 'verified';
-  const roleDisplay = profile.role.charAt(0).toUpperCase() + profile.role.slice(1);
+  const roleDisplay = getRoleDisplayLabel(profile.role, profile.verification_status);
   const isSelf = user?.id === profile.id;
 
   return (
@@ -321,12 +322,19 @@ export default function PublicProfileScreen() {
               {connection?.status === 'accepted' ? (
                 <TouchableOpacity
                   style={styles.messageButton}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/chat/[id]',
-                      params: { id: profile.id, name: profile.full_name || 'Member' },
-                    })
-                  }
+                  onPress={async () => {
+                    if (!user) return;
+                    try {
+                      const conversationId = await getOrCreateDirectConversation(profile.id);
+                      router.push({
+                        pathname: '/chat/[id]',
+                        params: { id: conversationId, name: profile.full_name || 'Member', isGroup: 'false', otherUserId: profile.id },
+                      });
+                    } catch (err: any) {
+                      console.error('Error starting chat:', err);
+                      Alert.alert('Chat Error', err?.message || 'Could not open chat.');
+                    }
+                  }}
                 >
                   <MessageSquare size={16} color="#FFFFFF" />
                   <Text style={styles.messageButtonText}>Message</Text>

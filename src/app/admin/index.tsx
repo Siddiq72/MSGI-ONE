@@ -35,8 +35,27 @@ import {
   Report,
 } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+import { getRoleDisplayLabel } from '@/lib/chat';
 
 type AdminTab = 'alumni' | 'opportunities' | 'reports';
+
+export interface EnrichedReport extends Omit<Report, 'reporter'> {
+  reporter?: {
+    id: string;
+    full_name: string | null;
+    role: string;
+    batch_year: number | null;
+    departments?: { code: string; name: string } | null;
+  } | null;
+  reported_user?: {
+    id: string;
+    full_name: string | null;
+    role: string;
+    batch_year: number | null;
+    departments?: { code: string; name: string } | null;
+  } | null;
+  message_content?: string | null;
+}
 
 interface VerificationWithProfile extends AlumniVerification {
   profiles?: {
@@ -62,7 +81,7 @@ export default function AdminConsoleScreen() {
   // Queues
   const [alumniQueue, setAlumniQueue] = useState<VerificationWithProfile[]>([]);
   const [oppsQueue, setOppsQueue] = useState<Opportunity[]>([]);
-  const [reportsQueue, setReportsQueue] = useState<Report[]>([]);
+  const [reportsQueue, setReportsQueue] = useState<EnrichedReport[]>([]);
 
   // Action review note modal
   const [rejectModalVisible, setRejectModalVisible] = useState(false);
@@ -129,10 +148,10 @@ export default function AdminConsoleScreen() {
     }
   }, []);
 
-  // Fetch reports queue
+  // Fetch reports queue with enriched reporter, reported user, and message content
   const fetchReportsQueue = useCallback(async () => {
     try {
-      const { data, error } = await supabase
+      const { data: rawReports, error } = await supabase
         .from('reports')
         .select('*')
         .eq('status', 'open')
@@ -140,9 +159,156 @@ export default function AdminConsoleScreen() {
 
       if (error) {
         console.error('Error fetching reports queue:', error.message);
-      } else {
-        setReportsQueue((data as Report[]) || []);
+        return;
       }
+
+      if (!rawReports || rawReports.length === 0) {
+        setReportsQueue([]);
+        return;
+      }
+
+      const reportsList = rawReports as Report[];
+
+      // 1. Gather all candidate IDs
+      const userIdsToFetch = new Set<string>();
+      const potentialMessageIds = new Set<string>();
+      const potentialConversationIds = new Set<string>();
+
+      reportsList.forEach((r) => {
+        if (r.reporter_id) userIdsToFetch.add(r.reporter_id);
+
+        if (r.target_type === 'user' && r.target_id) {
+          userIdsToFetch.add(r.target_id);
+        } else if (r.target_type === 'message' || r.target_type === 'group') {
+          if (r.target_id) {
+            potentialMessageIds.add(r.target_id);
+            potentialConversationIds.add(r.target_id);
+          }
+        }
+      });
+
+      // 2. Batch query public.messages where id IN (potentialMessageIds)
+      const messagesById = new Map<string, { id: string; sender_id: string; content: string; conversation_id: string }>();
+      if (potentialMessageIds.size > 0) {
+        const { data: directMsgRows } = await supabase
+          .from('messages')
+          .select('id, sender_id, content, conversation_id')
+          .in('id', Array.from(potentialMessageIds));
+
+        if (directMsgRows) {
+          directMsgRows.forEach((m: any) => {
+            messagesById.set(m.id, m);
+            if (m.sender_id) userIdsToFetch.add(m.sender_id);
+          });
+        }
+      }
+
+      // 3. For any target_id that was not found by message id, check if target_id matches conversation_id
+      const unmatchedTargets = Array.from(potentialConversationIds).filter((id) => !messagesById.has(id));
+      const messagesByConvId = new Map<string, { id: string; sender_id: string; content: string; conversation_id: string }>();
+      if (unmatchedTargets.length > 0) {
+        const { data: convMsgRows } = await supabase
+          .from('messages')
+          .select('id, sender_id, content, conversation_id, created_at')
+          .in('conversation_id', unmatchedTargets)
+          .order('created_at', { ascending: false });
+
+        if (convMsgRows) {
+          convMsgRows.forEach((m: any) => {
+            if (!messagesByConvId.has(m.conversation_id)) {
+              messagesByConvId.set(m.conversation_id, m);
+            }
+            if (m.sender_id) userIdsToFetch.add(m.sender_id);
+          });
+        }
+      }
+
+      // 4. Batch query conversation_participants for co-participants in conversation target_ids
+      const convParticipantsMap = new Map<string, string[]>(); // conv_id -> user_ids
+      if (unmatchedTargets.length > 0) {
+        const { data: partRows } = await supabase
+          .from('conversation_participants')
+          .select('conversation_id, user_id')
+          .in('conversation_id', unmatchedTargets);
+
+        if (partRows) {
+          partRows.forEach((p: any) => {
+            const list = convParticipantsMap.get(p.conversation_id) || [];
+            list.push(p.user_id);
+            convParticipantsMap.set(p.conversation_id, list);
+            if (p.user_id) userIdsToFetch.add(p.user_id);
+          });
+        }
+      }
+
+      // Also add target_id as a user_id candidate in case target_id itself is directly a user profile
+      reportsList.forEach((r) => {
+        if (r.target_id) userIdsToFetch.add(r.target_id);
+      });
+
+      // 5. Batch-fetch all relevant profiles in a single query
+      const profilesMap = new Map<string, any>();
+      if (userIdsToFetch.size > 0) {
+        const { data: profileRows } = await supabase
+          .from('profiles')
+          .select('id, full_name, role, batch_year, department_id, departments(code, name)')
+          .in('id', Array.from(userIdsToFetch));
+
+        if (profileRows) {
+          profileRows.forEach((p: any) => {
+            profilesMap.set(p.id, p);
+          });
+        }
+      }
+
+      // 6. Map into EnrichedReport items with multi-tier fallback resolution
+      const enriched: EnrichedReport[] = reportsList.map((r) => {
+        const reporter = r.reporter_id ? profilesMap.get(r.reporter_id) || null : null;
+
+        let reportedUser = null;
+        let messageContent: string | null = null;
+
+        if (r.target_type === 'user') {
+          reportedUser = profilesMap.get(r.target_id) || null;
+        } else {
+          // Check if target_id matched a direct message
+          const msg = messagesById.get(r.target_id) || messagesByConvId.get(r.target_id);
+          if (msg) {
+            messageContent = msg.content;
+            // Prefer the message sender who is NOT the reporter
+            if (msg.sender_id && msg.sender_id !== r.reporter_id) {
+              reportedUser = profilesMap.get(msg.sender_id) || null;
+            } else if (msg.sender_id) {
+              reportedUser = profilesMap.get(msg.sender_id) || null;
+            }
+          }
+
+          // If still unresolved, look for co-participant in the conversation
+          if (!reportedUser) {
+            const participants = convParticipantsMap.get(r.target_id);
+            if (participants && participants.length > 0) {
+              const otherId = participants.find((uid) => uid !== r.reporter_id) || participants[0];
+              if (otherId) {
+                reportedUser = profilesMap.get(otherId) || null;
+              }
+            }
+          }
+
+          // If still unresolved, check if target_id is directly a profile ID
+          if (!reportedUser && profilesMap.has(r.target_id)) {
+            reportedUser = profilesMap.get(r.target_id);
+          }
+        }
+
+        return {
+          ...r,
+          reporter,
+          reported_user: reportedUser,
+          message_content: messageContent,
+        };
+      });
+
+      setReportsQueue(enriched);
     } catch (err) {
       console.error('Error fetching reports queue:', err);
     }
@@ -580,44 +746,91 @@ export default function AdminConsoleScreen() {
                   </Text>
                 </View>
               ) : (
-                reportsQueue.map((item) => (
-                  <View key={item.id} style={styles.card}>
-                    <View style={styles.reportTagRow}>
-                      <View style={styles.reportTag}>
-                        <Flag size={12} color={Colors.light.error} />
-                        <Text style={styles.reportTagText}>{item.target_type.toUpperCase()}</Text>
-                      </View>
-                      <Text style={styles.appliedDate}>
-                        Reported: {new Date(item.created_at).toLocaleDateString()}
-                      </Text>
-                    </View>
+                reportsQueue.map((item) => {
+                  const reporterRoleLabel = item.reporter
+                    ? getRoleDisplayLabel(item.reporter.role)
+                    : '';
+                  const reporterDeptOrBatch =
+                    item.reporter?.departments?.code ||
+                    (item.reporter?.batch_year ? `Class of ${item.reporter.batch_year}` : '');
+                  const reporterMeta = [reporterRoleLabel, reporterDeptOrBatch].filter(Boolean).join(' • ');
 
-                    <Text style={styles.reportReasonLabel}>Reason:</Text>
-                    <Text style={styles.reportReasonText}>{item.reason}</Text>
+                  const reportedRoleLabel = item.reported_user
+                    ? getRoleDisplayLabel(item.reported_user.role)
+                    : '';
+                  const reportedDeptOrBatch =
+                    item.reported_user?.departments?.code ||
+                    (item.reported_user?.batch_year ? `Class of ${item.reported_user.batch_year}` : '');
+                  const reportedMeta = [reportedRoleLabel, reportedDeptOrBatch].filter(Boolean).join(' • ');
 
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity
-                        style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
-                        onPress={() => handleModerateReport(item.id, 'resolved')}
-                        disabled={actionLoading}
-                      >
-                        <CheckCircle2 size={16} color="#FFFFFF" />
-                        <Text style={styles.approveButtonText}>Resolve</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
-                        onPress={() => handleModerateReport(item.id, 'dismissed')}
-                        disabled={actionLoading}
-                      >
-                        <XCircle size={16} color={Colors.light.textSecondary} />
-                        <Text style={[styles.rejectButtonText, { color: Colors.light.textSecondary }]}>
-                          Dismiss
+                  return (
+                    <View key={item.id} style={styles.card}>
+                      <View style={styles.reportTagRow}>
+                        <View style={styles.reportTag}>
+                          <Flag size={12} color={Colors.light.error} />
+                          <Text style={styles.reportTagText}>{item.target_type.toUpperCase()}</Text>
+                        </View>
+                        <Text style={styles.appliedDate}>
+                          Reported: {new Date(item.created_at).toLocaleDateString()}
                         </Text>
-                      </TouchableOpacity>
+                      </View>
+
+                      {/* Participant Context */}
+                      <View style={styles.reportContextBox}>
+                        <View style={styles.contextRow}>
+                          <Text style={styles.contextLabel}>Reported By:</Text>
+                          <Text style={styles.contextValue}>
+                            {item.reporter?.full_name || 'Unknown User'}{' '}
+                            {reporterMeta ? <Text style={styles.contextMeta}>({reporterMeta})</Text> : null}
+                          </Text>
+                        </View>
+
+                        <View style={styles.contextRow}>
+                          <Text style={styles.contextLabel}>Reported User:</Text>
+                          <Text style={styles.contextValue}>
+                            {item.reported_user?.full_name || 'N/A'}{' '}
+                            {reportedMeta ? <Text style={styles.contextMeta}>({reportedMeta})</Text> : null}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Flagged Message Snippet (when applicable) */}
+                      {item.message_content && (
+                        <View style={styles.reportedMessageBox}>
+                          <Text style={styles.reportedMessageHeader}>Flagged Message Content:</Text>
+                          <Text style={styles.reportedMessageContent} numberOfLines={4}>
+                            "{item.message_content}"
+                          </Text>
+                        </View>
+                      )}
+
+                      <Text style={styles.reportReasonLabel}>Reason:</Text>
+                      <Text style={styles.reportReasonText}>{item.reason}</Text>
+
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => handleModerateReport(item.id, 'resolved')}
+                          disabled={actionLoading}
+                        >
+                          <CheckCircle2 size={16} color="#FFFFFF" />
+                          <Text style={styles.approveButtonText}>Resolve</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => handleModerateReport(item.id, 'dismissed')}
+                          disabled={actionLoading}
+                        >
+                          <XCircle size={16} color={Colors.light.textSecondary} />
+                          <Text style={[styles.rejectButtonText, { color: Colors.light.textSecondary }]}>
+                            Dismiss
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
-                ))
+                  );
+                })
               )}
             </View>
           )}
@@ -943,11 +1156,63 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: Colors.light.textSecondary,
+    marginTop: 6,
   },
   reportReasonText: {
     fontSize: 14,
     color: Colors.light.text,
     marginTop: 2,
+    lineHeight: 20,
+  },
+  reportContextBox: {
+    backgroundColor: Colors.light.surfaceSubtle,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.three,
+    marginTop: Spacing.two,
+    gap: 6,
+  },
+  contextRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  contextLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.light.textSecondary,
+  },
+  contextValue: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.light.text,
+  },
+  contextMeta: {
+    fontSize: 11,
+    fontWeight: '400',
+    color: Colors.light.textMuted,
+  },
+  reportedMessageBox: {
+    backgroundColor: '#FAF5F7',
+    borderWidth: 1,
+    borderColor: '#E9C4D7',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.three,
+    marginTop: Spacing.two,
+  },
+  reportedMessageHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BrandColors.primaryDark,
+    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  reportedMessageContent: {
+    fontSize: 13,
+    fontStyle: 'italic',
+    color: Colors.light.text,
+    lineHeight: 18,
   },
   unauthorizedCard: {
     alignItems: 'center',

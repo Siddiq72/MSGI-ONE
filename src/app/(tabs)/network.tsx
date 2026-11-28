@@ -32,6 +32,7 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Profile, Connection, IntentTag } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
 
 type SubTab = 'discover' | 'requests';
 
@@ -303,11 +304,18 @@ export default function NetworkScreen() {
   };
 
   // Message a connection (opens chat room with other user's id)
-  const handleMessageUser = (otherUser: Profile) => {
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: otherUser.id, name: otherUser.full_name || 'Member' },
-    });
+  const handleMessageUser = async (otherUser: Profile) => {
+    if (!user) return;
+    try {
+      const conversationId = await getOrCreateDirectConversation(otherUser.id);
+      router.push({
+        pathname: '/chat/[id]',
+        params: { id: conversationId, name: otherUser.full_name || 'Member', isGroup: 'false', otherUserId: otherUser.id },
+      });
+    } catch (err: any) {
+      console.error('Error starting direct chat:', err);
+      Alert.alert('Chat Error', err?.message || 'Could not open direct chat.');
+    }
   };
 
   return (
@@ -468,7 +476,7 @@ export default function NetworkScreen() {
                         </View>
 
                         <Text style={styles.roleSubtext}>
-                          {p.role === 'alumni' ? 'Alumni' : p.role === 'student' ? 'Student' : 'Faculty'}
+                          {getRoleDisplayLabel(p.role, p.verification_status)}
                           {p.departments ? ` • ${p.departments.code}` : ''}
                           {p.batch_year ? ` '${String(p.batch_year).slice(-2)}` : ''}
                         </Text>
@@ -576,7 +584,7 @@ export default function NetworkScreen() {
                       <View style={styles.profileInfo}>
                         <Text style={styles.profileName}>{requester?.full_name || 'Member'}</Text>
                         <Text style={styles.roleSubtext}>
-                          {requester?.role === 'alumni' ? 'Alumni' : 'Student'}
+                          {getRoleDisplayLabel(requester?.role, requester?.verification_status)}
                           {requester?.departments ? ` • ${requester.departments.code}` : ''}
                         </Text>
                         <View style={styles.intentBadge}>
@@ -645,7 +653,7 @@ export default function NetworkScreen() {
                     <View style={styles.profileInfo}>
                       <Text style={styles.profileName}>{other.full_name || 'Member'}</Text>
                       <Text style={styles.roleSubtext}>
-                        {other.role === 'alumni' ? 'Alumni' : 'Student'}
+                        {getRoleDisplayLabel(other.role, other.verification_status)}
                         {other.departments ? ` • ${other.departments.code}` : ''}
                         {other.company ? ` • ${other.company}` : ''}
                       </Text>

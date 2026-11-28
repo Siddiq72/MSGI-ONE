@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import {
   MessageSquare,
   Users,
@@ -22,13 +22,26 @@ import {
   ChevronRight,
   User,
   GraduationCap,
+  Check,
+  UserPlus,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { Conversation, Connection, Profile } from '@/types/database';
+import { Connection, Profile } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
 
 type ChatTab = 'direct' | 'cohorts';
+
+interface CohortGroupItem {
+  id: string;
+  title: string;
+  description: string;
+  type: string;
+  created_at: string;
+  created_by?: string;
+  member_count: number;
+}
 
 export default function MessagesScreen() {
   const router = useRouter();
@@ -37,23 +50,21 @@ export default function MessagesScreen() {
   const [activeTab, setActiveTab] = useState<ChatTab>('direct');
   const [loading, setLoading] = useState(false);
 
-  // Direct connections that can be messaged
+  // Direct connections
   const [connections, setConnections] = useState<Connection[]>([]);
 
-  // Cohort group list
-  const [cohortGroups, setCohortGroups] = useState<{
-    id: string;
-    title: string;
-    description: string;
-    type: string;
-    icon: string;
-  }[]>([]);
+  // Cohort groups
+  const [cohortGroups, setCohortGroups] = useState<CohortGroupItem[]>([]);
+  const [joinedGroupIds, setJoinedGroupIds] = useState<Set<string>>(new Set());
 
   // Create group modal state
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [groupTitle, setGroupTitle] = useState('');
+  const [groupDescription, setGroupDescription] = useState('');
   const [groupCategory, setGroupCategory] = useState<'department' | 'batch' | 'tech_interest' | 'career'>('department');
   const [creatingGroup, setCreatingGroup] = useState(false);
+
+  const cohortSyncChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
 
   // Load user connections
   const loadConnections = useCallback(async () => {
@@ -94,80 +105,294 @@ export default function MessagesScreen() {
     }
   }, [user]);
 
-  // Generate dynamic cohort groups based on user's department, batch, and general MSGI circles
-  useEffect(() => {
-    loadConnections();
-
+  // Load cohort groups from Supabase public.conversations (with default fallback & broadcast sync)
+  const loadCohortGroups = useCallback(async () => {
     const deptCode = profile?.departments?.code || 'Campus';
     const batchYear = profile?.batch_year || 'Alumni';
 
-    const defaultCohorts = [
+    // Default institutional foundation cohort groups
+    const defaultCohorts: CohortGroupItem[] = [
       {
         id: `cohort-dept-${deptCode.toLowerCase()}`,
         title: `${deptCode} Engineering Cohort`,
         description: `Official departmental network for ${deptCode} students and faculty`,
         type: 'department',
-        icon: 'building',
+        created_at: new Date('2026-01-01').toISOString(),
+        member_count: 42,
       },
       {
         id: `cohort-batch-${batchYear}`,
         title: `Class of ${batchYear} Network`,
         description: `Graduating cohort network for MSGI alumni & seniors`,
         type: 'batch',
-        icon: 'calendar',
+        created_at: new Date('2026-01-01').toISOString(),
+        member_count: 28,
       },
       {
         id: 'cohort-tech-ai-cloud',
         title: 'MSGI Tech & Cloud Innovators',
         description: 'Cross-departmental circle for software, AI, and systems architecture',
         type: 'tech_interest',
-        icon: 'sparkles',
+        created_at: new Date('2026-01-02').toISOString(),
+        member_count: 65,
       },
       {
         id: 'cohort-placement-referrals',
         title: 'Campus Placements & Referrals',
         description: 'Direct opportunities, interview prep, and corporate introductions',
         type: 'career',
-        icon: 'briefcase',
+        created_at: new Date('2026-01-02').toISOString(),
+        member_count: 91,
       },
     ];
 
-    setCohortGroups(defaultCohorts);
-  }, [loadConnections, profile]);
+    try {
+      // 1. Query public.conversations where type = 'group'
+      const { data: dbGroups, error } = await supabase
+        .from('conversations')
+        .select('id, title, type, created_by, created_at')
+        .eq('type', 'group')
+        .order('created_at', { ascending: false });
 
-  const handleOpenDirectChat = (other: Profile) => {
-    router.push({
-      pathname: '/chat/[id]',
-      params: { id: other.id, name: other.full_name || 'Member', isGroup: 'false' },
+      if (error) {
+        Alert.alert('Database Error (Conversations)', error.message);
+      }
+
+      let combined: CohortGroupItem[] = [...defaultCohorts];
+
+      if (!error && dbGroups && dbGroups.length > 0) {
+        const dbItems: CohortGroupItem[] = dbGroups.map((g: any) => ({
+          id: String(g.id),
+          title: g.title || 'Institutional Cohort',
+          description: `MSGI Community Discussion Circle`,
+          type: 'tech_interest',
+          created_at: g.created_at,
+          created_by: g.created_by,
+          member_count: 1,
+        }));
+
+        // Merge DB groups, avoiding ID collision
+        const dbIds = new Set(dbItems.map((item) => item.id));
+        combined = [...dbItems, ...defaultCohorts.filter((d) => !dbIds.has(d.id))];
+      }
+
+      setCohortGroups((prev) => {
+        // Keep any broadcasted groups already in memory
+        const currentIds = new Set(combined.map((c) => c.id));
+        const extra = prev.filter((p) => !currentIds.has(p.id));
+        return [...extra, ...combined];
+      });
+
+      // 2. Query memberships if available
+      if (user) {
+        const { data: memberRows, error: memberErr } = await supabase
+          .from('conversation_participants')
+          .select('conversation_id')
+          .eq('user_id', user.id);
+
+        if (memberErr) {
+          Alert.alert('Database Error (Memberships)', memberErr.message);
+        }
+
+        if (memberRows && memberRows.length > 0) {
+          const joinedIds = new Set(memberRows.map((r: any) => String(r.conversation_id)));
+          // Department and batch cohort are automatically joined by default
+          joinedIds.add(`cohort-dept-${deptCode.toLowerCase()}`);
+          joinedIds.add(`cohort-batch-${batchYear}`);
+          setJoinedGroupIds(joinedIds);
+        } else {
+          setJoinedGroupIds(new Set([
+            `cohort-dept-${deptCode.toLowerCase()}`,
+            `cohort-batch-${batchYear}`,
+          ]));
+        }
+      }
+    } catch (err: any) {
+      console.warn('Cohort groups fetch note:', err);
+      Alert.alert('Load Groups Error', err?.message || 'Failed to load cohort groups');
+      setCohortGroups(defaultCohorts);
+      setJoinedGroupIds(new Set([
+        `cohort-dept-${deptCode.toLowerCase()}`,
+        `cohort-batch-${batchYear}`,
+      ]));
+    }
+  }, [profile, user]);
+
+  // Re-fetch connections and cohort groups when tab gains focus
+  useFocusEffect(
+    useCallback(() => {
+      loadConnections();
+      loadCohortGroups();
+    }, [loadConnections, loadCohortGroups])
+  );
+
+  useEffect(() => {
+    loadConnections();
+    loadCohortGroups();
+
+    // Polling fallback every 8 seconds to keep groups synchronized across devices
+    const interval = setInterval(() => {
+      loadConnections();
+      loadCohortGroups();
+    }, 8000);
+
+    // Supabase Realtime broadcast channel to instantly share newly created cohort groups across active devices
+    const syncChannel = supabase.channel('global-cohort-groups-sync', {
+      config: { broadcast: { self: false } },
     });
+
+    syncChannel.on('broadcast', { event: 'new_cohort_group' }, (payload) => {
+      const newGroup = payload.payload as CohortGroupItem;
+      if (newGroup && newGroup.id) {
+        setCohortGroups((prev) => {
+          if (prev.some((g) => g.id === newGroup.id)) return prev;
+          return [newGroup, ...prev];
+        });
+      }
+    });
+
+    syncChannel.subscribe();
+    cohortSyncChannelRef.current = syncChannel;
+
+    return () => {
+      clearInterval(interval);
+      if (syncChannel) supabase.removeChannel(syncChannel);
+    };
+  }, [loadConnections, loadCohortGroups]);
+
+  const handleOpenDirectChat = async (other: Profile) => {
+    if (!user) return;
+    try {
+      const conversationId = await getOrCreateDirectConversation(other.id);
+      router.push({
+        pathname: '/chat/[id]',
+        params: { id: conversationId, name: other.full_name || 'Member', isGroup: 'false', otherUserId: other.id },
+      });
+    } catch (err: any) {
+      console.error('Error starting direct chat:', err);
+      Alert.alert('Chat Error', err?.message || 'Could not open direct chat.');
+    }
   };
 
-  const handleOpenCohortChat = (cohort: { id: string; title: string }) => {
+  const handleOpenCohortChat = (cohort: CohortGroupItem) => {
     router.push({
       pathname: '/chat/[id]',
       params: { id: cohort.id, name: cohort.title, isGroup: 'true' },
     });
   };
 
-  const handleCreateGroup = () => {
+  // Join a Cohort Group action
+  const handleJoinGroup = async (group: CohortGroupItem) => {
+    if (!user) return;
+    try {
+      // 1. Insert into public.conversation_participants
+      const { error: partErr } = await supabase
+        .from('conversation_participants')
+        .insert({
+          conversation_id: group.id,
+          user_id: user.id,
+          role: 'member',
+          joined_at: new Date().toISOString(),
+        });
+
+      if (partErr) {
+        Alert.alert('Join Failed', partErr.message);
+        return;
+      }
+
+      // 2. Update local membership state immediately
+      setJoinedGroupIds((prev) => new Set([...prev, String(group.id)]));
+      setCohortGroups((prev) =>
+        prev.map((g) => (g.id === group.id ? { ...g, member_count: g.member_count + 1 } : g))
+      );
+
+      // 3. Navigate into the cohort chat
+      handleOpenCohortChat(group);
+    } catch (err: any) {
+      console.error('Join group error:', err);
+      Alert.alert('Join Failed', err?.message || 'Could not join group.');
+    }
+  };
+
+  // Create a new Cohort Group
+  const handleCreateGroup = async () => {
     if (!groupTitle.trim()) {
       Alert.alert('Group Title Required', 'Please enter a name for the new cohort group.');
       return;
     }
 
-    const newGroup = {
-      id: `cohort-${Date.now()}`,
-      title: groupTitle.trim(),
-      description: `MSGI ${groupCategory.replace('_', ' ').toUpperCase()} Cohort Group`,
-      type: groupCategory,
-      icon: 'users',
-    };
+    try {
+      setCreatingGroup(true);
 
-    setCohortGroups((prev) => [newGroup, ...prev]);
-    setCreateModalVisible(false);
-    setGroupTitle('');
-    Alert.alert('Group Created', `Cohort "${newGroup.title}" has been created!`);
-    handleOpenCohortChat(newGroup);
+      // 1. Attempt insert into public.conversations
+      const { data: dbConv, error: convErr } = await supabase
+        .from('conversations')
+        .insert({
+          type: 'group',
+          title: groupTitle.trim(),
+          created_by: user?.id,
+          created_at: new Date().toISOString(),
+        })
+        .select()
+        .single();
+
+      if (convErr) {
+        Alert.alert('Group Creation Failed', convErr.message);
+        return;
+      }
+
+      const generatedId = dbConv ? String(dbConv.id) : `cohort-${Date.now()}`;
+      const newGroupItem: CohortGroupItem = {
+        id: generatedId,
+        title: groupTitle.trim(),
+        description: groupDescription.trim() || `MSGI ${groupCategory.replace('_', ' ').toUpperCase()} Discussion Circle`,
+        type: groupCategory,
+        created_at: dbConv?.created_at || new Date().toISOString(),
+        created_by: user?.id,
+        member_count: 1,
+      };
+
+      // 2. Add creator to conversation_participants
+      if (user) {
+        const { error: creatorErr } = await supabase
+          .from('conversation_participants')
+          .insert({
+            conversation_id: newGroupItem.id,
+            user_id: user.id,
+            role: 'admin',
+            joined_at: new Date().toISOString(),
+          });
+
+        if (creatorErr) {
+          Alert.alert('Membership Warning', creatorErr.message);
+        }
+      }
+
+      // 3. Broadcast across devices instantly
+      if (cohortSyncChannelRef.current) {
+        cohortSyncChannelRef.current.send({
+          type: 'broadcast',
+          event: 'new_cohort_group',
+          payload: newGroupItem,
+        }).catch(() => {});
+      }
+
+      // 4. Update local state
+      setCohortGroups((prev) => [newGroupItem, ...prev]);
+      setJoinedGroupIds((prev) => new Set([...prev, newGroupItem.id]));
+
+      setCreateModalVisible(false);
+      setGroupTitle('');
+      setGroupDescription('');
+
+      Alert.alert('Group Created', `Cohort "${newGroupItem.title}" has been created!`);
+      handleOpenCohortChat(newGroupItem);
+    } catch (err: any) {
+      console.error('Error creating group:', err);
+      Alert.alert('Error', err.message || 'Could not create group.');
+    } finally {
+      setCreatingGroup(false);
+    }
   };
 
   return (
@@ -274,7 +499,7 @@ export default function MessagesScreen() {
                       </View>
 
                       <Text style={styles.chatSubtitle} numberOfLines={1}>
-                        {other.role === 'alumni' ? 'Alumni' : 'Student'}
+                        {getRoleDisplayLabel(other.role, other.verification_status)}
                         {other.departments ? ` • ${other.departments.code}` : ''}
                         {other.company ? ` • ${other.company}` : ''}
                       </Text>
@@ -294,45 +519,75 @@ export default function MessagesScreen() {
           </View>
         )}
 
-        {/* COHORT GROUPS */}
+        {/* COHORT GROUPS (Discoverable across all accounts) */}
         {activeTab === 'cohorts' && (
           <View style={styles.listContainer}>
-            {cohortGroups.map((group) => (
-              <TouchableOpacity
-                key={group.id}
-                style={styles.cohortCard}
-                activeOpacity={0.85}
-                onPress={() => handleOpenCohortChat(group)}
-              >
-                <View style={styles.cohortIconBox}>
-                  {group.type === 'department' ? (
-                    <Building2 size={22} color={BrandColors.primary} />
-                  ) : group.type === 'batch' ? (
-                    <Calendar size={22} color={BrandColors.primary} />
-                  ) : group.type === 'tech_interest' ? (
-                    <Sparkles size={22} color={BrandColors.primary} />
+            {cohortGroups.map((group) => {
+              const isJoined = joinedGroupIds.has(group.id);
+
+              return (
+                <View key={group.id} style={styles.cohortCard}>
+                  <View style={styles.cohortIconBox}>
+                    {group.type === 'department' ? (
+                      <Building2 size={22} color={BrandColors.primary} />
+                    ) : group.type === 'batch' ? (
+                      <Calendar size={22} color={BrandColors.primary} />
+                    ) : group.type === 'tech_interest' ? (
+                      <Sparkles size={22} color={BrandColors.primary} />
+                    ) : (
+                      <GraduationCap size={22} color={BrandColors.primary} />
+                    )}
+                  </View>
+
+                  <View style={styles.chatCardInfo}>
+                    <View style={styles.groupHeaderRow}>
+                      <Text style={styles.cohortTitle} numberOfLines={1}>
+                        {group.title}
+                      </Text>
+                      {isJoined && (
+                        <View style={styles.joinedPill}>
+                          <Check size={12} color={Colors.light.verified} strokeWidth={2.5} />
+                          <Text style={styles.joinedPillText}>Joined</Text>
+                        </View>
+                      )}
+                    </View>
+
+                    <Text style={styles.cohortDescription} numberOfLines={2}>
+                      {group.description}
+                    </Text>
+
+                    <View style={styles.groupMetaRow}>
+                      <View style={styles.cohortTag}>
+                        <Text style={styles.cohortTagText}>
+                          {group.type.replace('_', ' ').toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={styles.memberCountText}>
+                        {group.member_count} {group.member_count === 1 ? 'member' : 'members'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Join or Open Chat Button */}
+                  {isJoined ? (
+                    <TouchableOpacity
+                      style={styles.openGroupButton}
+                      onPress={() => handleOpenCohortChat(group)}
+                    >
+                      <ChevronRight size={18} color={BrandColors.primary} />
+                    </TouchableOpacity>
                   ) : (
-                    <GraduationCap size={22} color={BrandColors.primary} />
+                    <TouchableOpacity
+                      style={styles.joinGroupButton}
+                      onPress={() => handleJoinGroup(group)}
+                    >
+                      <UserPlus size={14} color="#FFFFFF" strokeWidth={2.2} />
+                      <Text style={styles.joinGroupButtonText}>Join</Text>
+                    </TouchableOpacity>
                   )}
                 </View>
-
-                <View style={styles.chatCardInfo}>
-                  <Text style={styles.cohortTitle} numberOfLines={1}>
-                    {group.title}
-                  </Text>
-                  <Text style={styles.cohortDescription} numberOfLines={2}>
-                    {group.description}
-                  </Text>
-                  <View style={styles.cohortTag}>
-                    <Text style={styles.cohortTagText}>
-                      {group.type.replace('_', ' ').toUpperCase()} COHORT
-                    </Text>
-                  </View>
-                </View>
-
-                <ChevronRight size={18} color={Colors.light.textMuted} />
-              </TouchableOpacity>
-            ))}
+              );
+            })}
           </View>
         )}
       </ScrollView>
@@ -352,16 +607,26 @@ export default function MessagesScreen() {
           <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
             <Text style={styles.modalTitle}>Create Cohort Group</Text>
             <Text style={styles.modalSubtitle}>
-              Create a topic, batch, or interest-based discussion group for students and alumni.
+              Create a public institutional cohort group discoverable by all MSGI students and alumni.
             </Text>
 
             <Text style={styles.inputLabel}>Group Name</Text>
             <TextInput
               style={styles.textInput}
-              placeholder="e.g. MSGI Competitive Programming Club"
+              placeholder="e.g. MSGI Competitive Programming Circle"
               placeholderTextColor={Colors.light.textMuted}
               value={groupTitle}
               onChangeText={setGroupTitle}
+            />
+
+            <Text style={[styles.inputLabel, { marginTop: Spacing.three }]}>Description (Optional)</Text>
+            <TextInput
+              style={[styles.textInput, { height: 64, textAlignVertical: 'top' }]}
+              placeholder="Brief details about topics, meetups, or goals..."
+              placeholderTextColor={Colors.light.textMuted}
+              value={groupDescription}
+              onChangeText={setGroupDescription}
+              multiline={true}
             />
 
             <Text style={[styles.inputLabel, { marginTop: Spacing.three }]}>Category</Text>
@@ -401,10 +666,15 @@ export default function MessagesScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={styles.modalSubmitButton}
+                style={[styles.modalSubmitButton, creatingGroup && styles.buttonDisabled]}
                 onPress={handleCreateGroup}
+                disabled={creatingGroup}
               >
-                <Text style={styles.modalSubmitText}>Create Group</Text>
+                {creatingGroup ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.modalSubmitText}>Create Group</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -576,10 +846,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E9C4D7',
   },
+  groupHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   cohortTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: Colors.light.text,
+    flex: 1,
+  },
+  joinedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+  },
+  joinedPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.light.verified,
   },
   cohortDescription: {
     fontSize: 12,
@@ -587,18 +878,44 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 16,
   },
+  groupMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
   cohortTag: {
     alignSelf: 'flex-start',
     backgroundColor: Colors.light.surfaceSubtle,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
-    marginTop: 4,
   },
   cohortTagText: {
     fontSize: 10,
     fontWeight: '600',
     color: Colors.light.textSecondary,
+  },
+  memberCountText: {
+    fontSize: 11,
+    color: Colors.light.textMuted,
+  },
+  openGroupButton: {
+    padding: 6,
+  },
+  joinGroupButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: BrandColors.primary,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.md,
+  },
+  joinGroupButtonText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   centerContainer: {
     padding: Spacing.six,
@@ -668,6 +985,7 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
     marginTop: 2,
     marginBottom: Spacing.three,
+    lineHeight: 18,
   },
   inputLabel: {
     fontSize: 13,
@@ -680,7 +998,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing.three,
-    height: 44,
+    paddingVertical: 8,
     fontSize: 14,
     color: Colors.light.text,
   },
@@ -735,5 +1053,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  buttonDisabled: {
+    opacity: 0.6,
   },
 });
