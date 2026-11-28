@@ -27,7 +27,7 @@ export default function ProfileScreen() {
   const { profile, user, signOut } = useAuth();
 
   const handleAdminConsole = () => {
-    router.push('/admin/index');
+    router.push('/admin');
   };
 
   const roleDisplay = profile?.role
