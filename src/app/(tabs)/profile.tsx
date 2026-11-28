@@ -8,6 +8,7 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import {
   User,
   ShieldAlert,
@@ -22,13 +23,11 @@ import { useAuth } from '@/context/AuthContext';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 
 export default function ProfileScreen() {
+  const router = useRouter();
   const { profile, user, signOut } = useAuth();
 
   const handleAdminConsole = () => {
-    Alert.alert(
-      'MSGI Institutional Admin Console',
-      'Wave 1 Admin Gate is active. Full administrative review dashboard and alumni verification approval tooling will open in Wave 2.'
-    );
+    router.push('/admin/index');
   };
 
   const roleDisplay = profile?.role

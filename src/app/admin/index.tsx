@@ -1,0 +1,1045 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  TextInput,
+  Modal,
+  Linking,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import {
+  ShieldAlert,
+  GraduationCap,
+  Briefcase,
+  Flag,
+  CheckCircle2,
+  XCircle,
+  ExternalLink,
+  ChevronLeft,
+  Mail,
+  RotateCw,
+  Building2,
+  Calendar,
+} from 'lucide-react-native';
+import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
+import {
+  AlumniVerification,
+  Opportunity,
+  Report,
+} from '@/types/database';
+import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+
+type AdminTab = 'alumni' | 'opportunities' | 'reports';
+
+interface VerificationWithProfile extends AlumniVerification {
+  profiles?: {
+    id: string;
+    full_name: string | null;
+    batch_year: number | null;
+    department_id: string | null;
+    verification_status: string;
+    departments?: {
+      code: string;
+      name: string;
+    } | null;
+  } | null;
+}
+
+export default function AdminConsoleScreen() {
+  const router = useRouter();
+  const { profile, loading: authLoading } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('alumni');
+  const [loading, setLoading] = useState(false);
+
+  // Queues
+  const [alumniQueue, setAlumniQueue] = useState<VerificationWithProfile[]>([]);
+  const [oppsQueue, setOppsQueue] = useState<Opportunity[]>([]);
+  const [reportsQueue, setReportsQueue] = useState<Report[]>([]);
+
+  // Action review note modal
+  const [rejectModalVisible, setRejectModalVisible] = useState(false);
+  const [selectedVerification, setSelectedVerification] = useState<VerificationWithProfile | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [actionLoading, setActionLoading] = useState(false);
+
+  // Fetch alumni queue
+  const fetchAlumniQueue = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('alumni_verifications')
+        .select(`
+          id,
+          alumni_id,
+          linkedin_url,
+          institutional_email,
+          status,
+          review_notes,
+          reviewed_by,
+          reviewed_at,
+          created_at,
+          profiles!alumni_verifications_alumni_id_fkey (
+            id,
+            full_name,
+            batch_year,
+            department_id,
+            verification_status,
+            departments (
+              code,
+              name
+            )
+          )
+        `)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching alumni queue:', error.message);
+      } else {
+        setAlumniQueue((data as unknown as VerificationWithProfile[]) || []);
+      }
+    } catch (err) {
+      console.error('Error fetching alumni queue:', err);
+    }
+  }, []);
+
+  // Fetch opportunities queue
+  const fetchOppsQueue = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('opportunities')
+        .select('*')
+        .eq('approval_status', 'pending')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching opportunities queue:', error.message);
+      } else {
+        setOppsQueue((data as Opportunity[]) || []);
+      }
+    } catch (err) {
+      console.error('Error fetching opportunities queue:', err);
+    }
+  }, []);
+
+  // Fetch reports queue
+  const fetchReportsQueue = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('reports')
+        .select('*')
+        .eq('status', 'open')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        console.error('Error fetching reports queue:', error.message);
+      } else {
+        setReportsQueue((data as Report[]) || []);
+      }
+    } catch (err) {
+      console.error('Error fetching reports queue:', err);
+    }
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    await Promise.all([fetchAlumniQueue(), fetchOppsQueue(), fetchReportsQueue()]);
+    setLoading(false);
+  }, [fetchAlumniQueue, fetchOppsQueue, fetchReportsQueue]);
+
+  useEffect(() => {
+    if (profile?.role === 'admin') {
+      loadData();
+    }
+  }, [profile, loadData]);
+
+  // Auth gate check
+  if (authLoading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={BrandColors.primary} />
+      </View>
+    );
+  }
+
+  if (profile?.role !== 'admin') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.unauthorizedCard}>
+          <ShieldAlert size={48} color={Colors.light.error} />
+          <Text style={styles.unauthorizedTitle}>Access Restricted</Text>
+          <Text style={styles.unauthorizedText}>
+            This portal is restricted to authorized MSGI Institutional Administrators.
+          </Text>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => router.replace('/(tabs)/profile')}
+          >
+            <Text style={styles.backButtonText}>Return to Profile</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // Alumni Approval Action
+  const handleApproveAlumni = async (item: VerificationWithProfile) => {
+    try {
+      setActionLoading(true);
+      const now = new Date().toISOString();
+
+      // 1. Update verification record
+      const { error: vError } = await supabase
+        .from('alumni_verifications')
+        .update({
+          status: 'approved',
+          reviewed_by: profile.id,
+          reviewed_at: now,
+        })
+        .eq('id', item.id);
+
+      if (vError) {
+        Alert.alert('Approval Error', vError.message);
+        return;
+      }
+
+      // 2. Update profile verification status
+      const { error: pError } = await supabase
+        .from('profiles')
+        .update({
+          verification_status: 'verified',
+          updated_at: now,
+        })
+        .eq('id', item.alumni_id);
+
+      if (pError) {
+        console.warn('Profile status update error:', pError.message);
+      }
+
+      Alert.alert('Verified', 'Alumni member has been verified successfully.');
+      await fetchAlumniQueue();
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to approve alumni verification.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Alumni Reject Action
+  const handleConfirmReject = async () => {
+    if (!selectedVerification) return;
+    try {
+      setActionLoading(true);
+      const now = new Date().toISOString();
+
+      // 1. Update verification record
+      const { error: vError } = await supabase
+        .from('alumni_verifications')
+        .update({
+          status: 'rejected',
+          review_notes: reviewNote.trim() || null,
+          reviewed_by: profile.id,
+          reviewed_at: now,
+        })
+        .eq('id', selectedVerification.id);
+
+      if (vError) {
+        Alert.alert('Rejection Error', vError.message);
+        return;
+      }
+
+      // 2. Update profile verification status
+      const { error: pError } = await supabase
+        .from('profiles')
+        .update({
+          verification_status: 'rejected',
+          updated_at: now,
+        })
+        .eq('id', selectedVerification.alumni_id);
+
+      if (pError) {
+        console.warn('Profile status update error:', pError.message);
+      }
+
+      setRejectModalVisible(false);
+      setSelectedVerification(null);
+      setReviewNote('');
+      Alert.alert('Rejected', 'Alumni verification status updated to rejected.');
+      await fetchAlumniQueue();
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to reject alumni verification.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Opportunity Actions
+  const handleModerateOpportunity = async (oppId: string, status: 'approved' | 'rejected') => {
+    try {
+      setActionLoading(true);
+      const { error } = await supabase
+        .from('opportunities')
+        .update({
+          approval_status: status,
+        })
+        .eq('id', oppId);
+
+      if (error) {
+        Alert.alert('Error', error.message);
+      } else {
+        Alert.alert('Success', `Opportunity has been ${status}.`);
+        await fetchOppsQueue();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Moderation action failed.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Report Actions
+  const handleModerateReport = async (reportId: string, status: 'resolved' | 'dismissed') => {
+    try {
+      setActionLoading(true);
+      const { error } = await supabase
+        .from('reports')
+        .update({
+          status: status,
+          resolved_by: profile.id,
+        })
+        .eq('id', reportId);
+
+      if (error) {
+        Alert.alert('Error', error.message);
+      } else {
+        Alert.alert('Success', `Report has been marked as ${status}.`);
+        await fetchReportsQueue();
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Report action failed.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <View style={styles.topBar}>
+        <TouchableOpacity
+          style={styles.backTouch}
+          onPress={() => router.back()}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <ChevronLeft size={24} color={BrandColors.primary} />
+        </TouchableOpacity>
+        <View style={styles.topBarTitleContainer}>
+          <Text style={styles.topBarTitle}>Admin Console</Text>
+          <Text style={styles.topBarSubtitle}>Institutional Verification & Moderation</Text>
+        </View>
+        <TouchableOpacity
+          style={styles.refreshTouch}
+          onPress={loadData}
+          disabled={loading}
+        >
+          <RotateCw size={20} color={BrandColors.primary} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Segmented Tabs */}
+      <View style={styles.tabBar}>
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'alumni' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('alumni')}
+        >
+          <GraduationCap
+            size={16}
+            color={activeTab === 'alumni' ? BrandColors.primary : Colors.light.textSecondary}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'alumni' && styles.tabTextActive]}
+          >
+            Alumni ({alumniQueue.length})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'opportunities' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('opportunities')}
+        >
+          <Briefcase
+            size={16}
+            color={activeTab === 'opportunities' ? BrandColors.primary : Colors.light.textSecondary}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'opportunities' && styles.tabTextActive]}
+          >
+            Opportunities ({oppsQueue.length})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.tabButton, activeTab === 'reports' && styles.tabButtonActive]}
+          onPress={() => setActiveTab('reports')}
+        >
+          <Flag
+            size={16}
+            color={activeTab === 'reports' ? BrandColors.primary : Colors.light.textSecondary}
+          />
+          <Text
+            style={[styles.tabText, activeTab === 'reports' && styles.tabTextActive]}
+          >
+            Reports ({reportsQueue.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color={BrandColors.primary} />
+          <Text style={styles.loadingText}>Fetching queue records...</Text>
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* TAB 1: ALUMNI QUEUE */}
+          {activeTab === 'alumni' && (
+            <View style={styles.queueContainer}>
+              {alumniQueue.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <CheckCircle2 size={40} color={Colors.light.verified} />
+                  <Text style={styles.emptyStateTitle}>Alumni Queue Clear</Text>
+                  <Text style={styles.emptyStateText}>
+                    There are no pending alumni verification requests awaiting review.
+                  </Text>
+                </View>
+              ) : (
+                alumniQueue.map((item) => {
+                  const applicantName = item.profiles?.full_name || 'Alumni Applicant';
+                  const dept = item.profiles?.departments;
+                  const batch = item.profiles?.batch_year;
+
+                  return (
+                    <View key={item.id} style={styles.card}>
+                      <View style={styles.cardHeader}>
+                        <View style={styles.avatarCircle}>
+                          <Text style={styles.avatarText}>
+                            {applicantName.charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <View style={styles.cardHeaderInfo}>
+                          <Text style={styles.cardTitle}>{applicantName}</Text>
+                          <View style={styles.metaRow}>
+                            {dept && (
+                              <View style={styles.badgePill}>
+                                <Building2 size={12} color={BrandColors.primary} />
+                                <Text style={styles.badgePillText}>{dept.code}</Text>
+                              </View>
+                            )}
+                            {batch && (
+                              <View style={styles.badgePill}>
+                                <Calendar size={12} color={BrandColors.primary} />
+                                <Text style={styles.badgePillText}>Batch {batch}</Text>
+                              </View>
+                            )}
+                          </View>
+                        </View>
+                      </View>
+
+                      {/* Contact / Verification Details */}
+                      <View style={styles.detailsBox}>
+                        {item.institutional_email && (
+                          <View style={styles.detailRow}>
+                            <Mail size={14} color={Colors.light.textSecondary} />
+                            <Text style={styles.detailText}>{item.institutional_email}</Text>
+                          </View>
+                        )}
+                        {item.linkedin_url && (
+                          <TouchableOpacity
+                            style={styles.detailRow}
+                            onPress={() => Linking.openURL(item.linkedin_url || '')}
+                          >
+                            <ExternalLink size={14} color="#0A66C2" />
+                            <Text style={[styles.detailText, styles.linkText]}>
+                              {item.linkedin_url}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                        <Text style={styles.appliedDate}>
+                          Submitted: {new Date(item.created_at).toLocaleDateString()}
+                        </Text>
+                      </View>
+
+                      {/* Action Buttons */}
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => handleApproveAlumni(item)}
+                          disabled={actionLoading}
+                        >
+                          <CheckCircle2 size={16} color="#FFFFFF" strokeWidth={2.2} />
+                          <Text style={styles.approveButtonText}>Approve</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => {
+                            setSelectedVerification(item);
+                            setRejectModalVisible(true);
+                          }}
+                          disabled={actionLoading}
+                        >
+                          <XCircle size={16} color={Colors.light.error} />
+                          <Text style={styles.rejectButtonText}>Reject</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+          )}
+
+          {/* TAB 2: OPPORTUNITIES QUEUE */}
+          {activeTab === 'opportunities' && (
+            <View style={styles.queueContainer}>
+              {oppsQueue.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <CheckCircle2 size={40} color={Colors.light.verified} />
+                  <Text style={styles.emptyStateTitle}>Opportunities Queue Clear</Text>
+                  <Text style={styles.emptyStateText}>
+                    No job, referral, or event postings currently pending moderation.
+                  </Text>
+                </View>
+              ) : (
+                oppsQueue.map((item) => (
+                  <View key={item.id} style={styles.card}>
+                    <Text style={styles.cardTitle}>{item.title}</Text>
+                    {item.organization && (
+                      <Text style={styles.cardSub}>{item.organization} • {item.type || 'Opportunity'}</Text>
+                    )}
+                    {item.description && (
+                      <Text style={styles.descriptionText} numberOfLines={3}>
+                        {item.description}
+                      </Text>
+                    )}
+                    {item.application_url && (
+                      <TouchableOpacity
+                        style={styles.detailRow}
+                        onPress={() => Linking.openURL(item.application_url || '')}
+                      >
+                        <ExternalLink size={14} color="#0A66C2" />
+                        <Text style={[styles.detailText, styles.linkText]}>
+                          View Application URL
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <View style={styles.actionRow}>
+                      <TouchableOpacity
+                        style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
+                        onPress={() => handleModerateOpportunity(item.id, 'approved')}
+                        disabled={actionLoading}
+                      >
+                        <CheckCircle2 size={16} color="#FFFFFF" strokeWidth={2.2} />
+                        <Text style={styles.approveButtonText}>Approve Post</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
+                        onPress={() => handleModerateOpportunity(item.id, 'rejected')}
+                        disabled={actionLoading}
+                      >
+                        <XCircle size={16} color={Colors.light.error} />
+                        <Text style={styles.rejectButtonText}>Reject</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+
+          {/* TAB 3: REPORTS QUEUE */}
+          {activeTab === 'reports' && (
+            <View style={styles.queueContainer}>
+              {reportsQueue.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <CheckCircle2 size={40} color={Colors.light.verified} />
+                  <Text style={styles.emptyStateTitle}>All Reports Handled</Text>
+                  <Text style={styles.emptyStateText}>
+                    Community is safe and active with no open member flags or reports.
+                  </Text>
+                </View>
+              ) : (
+                reportsQueue.map((item) => (
+                  <View key={item.id} style={styles.card}>
+                    <View style={styles.reportTagRow}>
+                      <View style={styles.reportTag}>
+                        <Flag size={12} color={Colors.light.error} />
+                        <Text style={styles.reportTagText}>{item.target_type.toUpperCase()}</Text>
+                      </View>
+                      <Text style={styles.appliedDate}>
+                        Reported: {new Date(item.created_at).toLocaleDateString()}
+                      </Text>
+                    </View>
+
+                    <Text style={styles.reportReasonLabel}>Reason:</Text>
+                    <Text style={styles.reportReasonText}>{item.reason}</Text>
+
+                    <View style={styles.actionRow}>
+                      <TouchableOpacity
+                        style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
+                        onPress={() => handleModerateReport(item.id, 'resolved')}
+                        disabled={actionLoading}
+                      >
+                        <CheckCircle2 size={16} color="#FFFFFF" />
+                        <Text style={styles.approveButtonText}>Resolve</Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
+                        onPress={() => handleModerateReport(item.id, 'dismissed')}
+                        disabled={actionLoading}
+                      >
+                        <XCircle size={16} color={Colors.light.textSecondary} />
+                        <Text style={[styles.rejectButtonText, { color: Colors.light.textSecondary }]}>
+                          Dismiss
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+        </ScrollView>
+      )}
+
+      {/* Rejection Review Note Modal */}
+      <Modal
+        visible={rejectModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setRejectModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setRejectModalVisible(false)}
+        >
+          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+            <Text style={styles.modalTitle}>Reject Verification</Text>
+            <Text style={styles.modalSubtitle}>
+              Optionally provide feedback or notes to the applicant explaining why the verification could not be confirmed.
+            </Text>
+
+            <TextInput
+              style={styles.modalInput}
+              placeholder="e.g. Could not verify graduation register record. Please re-submit with your college roll number or official email."
+              placeholderTextColor={Colors.light.textMuted}
+              multiline={true}
+              numberOfLines={4}
+              value={reviewNote}
+              onChangeText={setReviewNote}
+            />
+
+            <View style={styles.modalActionRow}>
+              <TouchableOpacity
+                style={styles.modalCancelButton}
+                onPress={() => {
+                  setRejectModalVisible(false);
+                  setSelectedVerification(null);
+                }}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.modalConfirmRejectButton, actionLoading && styles.buttonDisabled]}
+                onPress={handleConfirmReject}
+                disabled={actionLoading}
+              >
+                {actionLoading ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.modalConfirmRejectText}>Confirm Rejection</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: Colors.light.background,
+  },
+  centerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.four,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 13,
+    color: Colors.light.textSecondary,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.three,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  backTouch: {
+    paddingRight: Spacing.two,
+  },
+  topBarTitleContainer: {
+    flex: 1,
+  },
+  topBarTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: BrandColors.primary,
+  },
+  topBarSubtitle: {
+    fontSize: 11,
+    color: Colors.light.textSecondary,
+  },
+  refreshTouch: {
+    padding: 6,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+    paddingHorizontal: Spacing.three,
+  },
+  tabButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 12,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  tabButtonActive: {
+    borderBottomColor: BrandColors.primary,
+  },
+  tabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  tabTextActive: {
+    color: BrandColors.primary,
+    fontWeight: '700',
+  },
+  scrollContent: {
+    padding: Spacing.four,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  queueContainer: {
+    gap: 12,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.four,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: BrandColors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E9C4D7',
+  },
+  avatarText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: BrandColors.primary,
+  },
+  cardHeaderInfo: {
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  cardSub: {
+    fontSize: 13,
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  descriptionText: {
+    fontSize: 13,
+    color: Colors.light.text,
+    marginTop: 6,
+    lineHeight: 18,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+  },
+  badgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: BrandColors.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  badgePillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: BrandColors.primary,
+  },
+  detailsBox: {
+    backgroundColor: Colors.light.surfaceSubtle,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.three,
+    marginTop: Spacing.three,
+    gap: 6,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  detailText: {
+    fontSize: 13,
+    color: Colors.light.text,
+  },
+  linkText: {
+    color: '#0A66C2',
+    fontWeight: '600',
+  },
+  appliedDate: {
+    fontSize: 11,
+    color: Colors.light.textMuted,
+    marginTop: 4,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: Spacing.four,
+  },
+  approveButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: Colors.light.verified,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+  },
+  approveButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  rejectButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1.5,
+    borderColor: '#FECACA',
+  },
+  rejectButtonText: {
+    color: Colors.light.error,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  buttonDisabled: {
+    opacity: 0.6,
+  },
+  emptyState: {
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    padding: Spacing.six,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+  },
+  emptyStateTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.light.text,
+    marginTop: 12,
+  },
+  emptyStateText: {
+    fontSize: 13,
+    color: Colors.light.textSecondary,
+    textAlign: 'center',
+    marginTop: 4,
+    maxWidth: 340,
+  },
+  reportTagRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  reportTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEE2E2',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  reportTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.light.error,
+  },
+  reportReasonLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  reportReasonText: {
+    fontSize: 14,
+    color: Colors.light.text,
+    marginTop: 2,
+  },
+  unauthorizedCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
+    padding: Spacing.five,
+  },
+  unauthorizedTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: Colors.light.text,
+    marginTop: Spacing.three,
+  },
+  unauthorizedText: {
+    fontSize: 14,
+    color: Colors.light.textSecondary,
+    textAlign: 'center',
+    marginTop: 6,
+    maxWidth: 320,
+  },
+  backButton: {
+    marginTop: Spacing.four,
+    backgroundColor: BrandColors.primary,
+    paddingHorizontal: Spacing.four,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+  },
+  backButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.four,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.four,
+    width: '100%',
+    maxWidth: 460,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.light.text,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: Colors.light.textSecondary,
+    marginTop: 4,
+    marginBottom: Spacing.three,
+    lineHeight: 18,
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.three,
+    height: 100,
+    textAlignVertical: 'top',
+    fontSize: 14,
+    color: Colors.light.text,
+  },
+  modalActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 12,
+    marginTop: Spacing.four,
+  },
+  modalCancelButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
+  modalCancelText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: Colors.light.textSecondary,
+  },
+  modalConfirmRejectButton: {
+    backgroundColor: Colors.light.error,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: BorderRadius.md,
+  },
+  modalConfirmRejectText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

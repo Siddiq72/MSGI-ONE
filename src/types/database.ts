@@ -1,6 +1,21 @@
 export type UserRole = 'student' | 'alumni' | 'faculty' | 'admin';
 
-export type VerificationStatus = 'pending' | 'verified' | 'rejected';
+export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'approved';
+
+export type ConnectionStatus = 'pending' | 'accepted' | 'declined' | 'blocked';
+
+export type IntentTag =
+  | 'career_guidance'
+  | 'mentorship'
+  | 'technical_discussion'
+  | 'networking'
+  | 'collaboration';
+
+export type ConversationType = 'direct' | 'group';
+
+export type ReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export type OpportunityApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export interface Department {
   id: string;
@@ -42,5 +57,87 @@ export interface AlumniVerification {
   review_notes: string | null;
   reviewed_by: string | null;
   reviewed_at: string | null;
+  created_at: string;
+  profile?: Profile;
+}
+
+export interface Connection {
+  id: string;
+  requester_id: string;
+  recipient_id: string;
+  status: ConnectionStatus;
+  intent_tag: IntentTag;
+  intro_message: string | null;
+  created_at: string;
+  responded_at?: string | null;
+  requester?: Profile;
+  recipient?: Profile;
+}
+
+export interface UserBlock {
+  blocker_id: string;
+  blocked_id: string;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  title: string | null;
+  type: ConversationType;
+  created_by: string;
+  created_at: string;
+  participants?: ConversationParticipant[];
+  last_message?: Message;
+}
+
+export interface ConversationParticipant {
+  conversation_id: string;
+  user_id: string;
+  joined_at: string;
+  role: string | null;
+  last_read_at: string | null;
+  profile?: Profile;
+}
+
+export interface Message {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  content: string;
+  created_at: string;
+  sender?: Profile;
+}
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface Report {
+  id: string;
+  reporter_id: string;
+  target_id: string;
+  target_type: string;
+  reason: string;
+  status: ReportStatus;
+  resolved_by: string | null;
+  created_at: string;
+  reporter?: Profile;
+}
+
+export interface Opportunity {
+  id: string;
+  title: string;
+  description: string | null;
+  organization: string | null;
+  type: string | null;
+  application_url: string | null;
+  posted_by: string | null;
+  approval_status: OpportunityApprovalStatus;
   created_at: string;
 }

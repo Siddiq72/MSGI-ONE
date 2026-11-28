@@ -30,6 +30,7 @@ import {
   EyeOff,
 } from 'lucide-react-native';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import { Department } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 
@@ -43,6 +44,7 @@ const STUDENT_CURRENT_YEARS = [
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { refreshProfile } = useAuth();
 
   // Role: Student vs Alumni
   const [role, setRole] = useState<'student' | 'alumni'>('student');
@@ -128,22 +130,22 @@ export default function RegisterScreen() {
 
       const userId = authData.user?.id;
       if (userId) {
-        // 2. Immediately upsert/update the profile with department_id, batch_year, current_year
+        // 2. Immediately update the profile with department_id, batch_year, current_year
         const { error: profileError } = await supabase
           .from('profiles')
-          .upsert({
-            id: userId,
-            full_name: fullName.trim(),
-            role: role,
+          .update({
             department_id: selectedDept.id,
             batch_year: batchYear,
             current_year: role === 'student' ? currentYear : null,
             verification_status: role === 'student' ? 'verified' : 'pending',
             updated_at: new Date().toISOString(),
-          });
+          })
+          .eq('id', userId);
 
         if (profileError) {
           console.warn('Profile update warning:', profileError.message);
+        } else {
+          await refreshProfile().catch(() => {});
         }
       }
 
