@@ -45,6 +45,9 @@ export interface Profile {
   company: string | null;
   designation: string | null;
   city: string | null;
+  address?: string | null;
+  district?: string | null;
+  state?: string | null;
   country: string | null;
   skills: string[] | null;
   interests: string[] | null;

@@ -29,12 +29,14 @@ import {
   MessageSquare,
   Sparkles,
   ChevronRight,
+  MapPin,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { Profile, Connection, IntentTag } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
+import { formatLocationString } from '@/utils/locationParser';
 
 type SubTab = 'discover' | 'requests';
 
@@ -139,6 +141,9 @@ export default function NetworkScreen() {
           current_year,
           company,
           designation,
+          address,
+          district,
+          state,
           city,
           country,
           skills,
@@ -194,16 +199,30 @@ export default function NetworkScreen() {
       if (roleFilter === 'student' && p.role !== 'student') return false;
       if (roleFilter === 'mentors' && (!p.skills || p.skills.length === 0)) return false;
 
-      // Search query (name, company, skills, city)
+      // Search query (name, company, skills, district, state, country, city, address)
       if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
+        const query = searchQuery.trim().toLowerCase();
         const matchesName = p.full_name?.toLowerCase().includes(query) ?? false;
         const matchesCompany = p.company?.toLowerCase().includes(query) ?? false;
+        const matchesDistrict = p.district?.toLowerCase().includes(query) ?? false;
+        const matchesState = p.state?.toLowerCase().includes(query) ?? false;
+        const matchesCountry = p.country?.toLowerCase().includes(query) ?? false;
         const matchesCity = p.city?.toLowerCase().includes(query) ?? false;
+        const matchesAddress = p.address?.toLowerCase().includes(query) ?? false;
         const matchesDept = p.departments?.code?.toLowerCase().includes(query) ?? false;
         const matchesSkills = p.skills?.some((s) => s.toLowerCase().includes(query)) ?? false;
 
-        if (!matchesName && !matchesCompany && !matchesCity && !matchesDept && !matchesSkills) {
+        if (
+          !matchesName &&
+          !matchesCompany &&
+          !matchesDistrict &&
+          !matchesState &&
+          !matchesCountry &&
+          !matchesCity &&
+          !matchesAddress &&
+          !matchesDept &&
+          !matchesSkills
+        ) {
           return false;
         }
       }
@@ -490,6 +509,15 @@ export default function NetworkScreen() {
                             <Briefcase size={13} color={Colors.light.textSecondary} />
                             <Text style={styles.companyText} numberOfLines={1}>
                               {p.designation ? `${p.designation} at ` : ''}{p.company}
+                            </Text>
+                          </View>
+                        )}
+
+                        {(p.district || p.city || p.state) && (
+                          <View style={styles.metaRow}>
+                            <MapPin size={13} color={BrandColors.primary} />
+                            <Text style={[styles.companyText, { color: BrandColors.primary, fontWeight: '600' }]} numberOfLines={1}>
+                              {formatLocationString(p)}
                             </Text>
                           </View>
                         )}

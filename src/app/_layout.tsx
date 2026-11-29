@@ -75,6 +75,7 @@ function RootLayoutNav() {
       <Stack.Screen name="feed/create" options={{ headerShown: false }} />
       <Stack.Screen name="feed/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
+      <Stack.Screen name="directory/district" options={{ headerShown: false }} />
     </Stack>
   );
 }

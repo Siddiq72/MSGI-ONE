@@ -28,11 +28,13 @@ import {
   ArrowRight,
   Eye,
   EyeOff,
+  MapPin,
 } from 'lucide-react-native';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import { Department } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
+import { parseAddressLocation } from '@/utils/locationParser';
 
 const BATCH_YEARS = [2028, 2027, 2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016, 2015, 2014, 2013, 2012, 2011, 2010];
 const STUDENT_CURRENT_YEARS = [
@@ -64,6 +66,23 @@ export default function RegisterScreen() {
   const [batchYear, setBatchYear] = useState<number>(2025);
   const [batchModalVisible, setBatchModalVisible] = useState(false);
   const [currentYear, setCurrentYear] = useState<number>(2);
+
+  // Structured Location Fields
+  const [address, setAddress] = useState('');
+  const [district, setDistrict] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [country, setCountry] = useState('');
+
+  // Handle address change with auto-parsing
+  const handleAddressChange = (text: string) => {
+    setAddress(text);
+    if (text.trim().length > 3) {
+      const parsed = parseAddressLocation(text);
+      if (parsed.district) setDistrict(parsed.district);
+      if (parsed.state) setStateName(parsed.state);
+      if (parsed.country) setCountry(parsed.country);
+    }
+  };
 
   // Submit loading
   const [loading, setLoading] = useState(false);
@@ -109,8 +128,18 @@ export default function RegisterScreen() {
       return;
     }
 
+    if (!address.trim()) {
+      Alert.alert('Address Required', 'Please enter your residential or current location address.');
+      return;
+    }
+
     try {
       setLoading(true);
+
+      const parsedLoc = parseAddressLocation(address);
+      const finalDistrict = (district.trim() || parsedLoc.district || 'chennai').toLowerCase();
+      const finalState = (stateName.trim() || parsedLoc.state || 'tamil nadu').toLowerCase();
+      const finalCountry = (country.trim() || parsedLoc.country || 'india').toLowerCase();
 
       // 1. Sign up with auth.signUp and user_metadata
       const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -120,6 +149,9 @@ export default function RegisterScreen() {
           data: {
             full_name: fullName.trim(),
             role: role,
+            district: finalDistrict,
+            state: finalState,
+            country: finalCountry,
           },
         },
       });
@@ -131,7 +163,7 @@ export default function RegisterScreen() {
 
       const userId = authData.user?.id;
       if (userId) {
-        // 2. Immediately update the profile with department_id, batch_year, current_year
+        // 2. Immediately update the profile with department_id, batch_year, current_year, address, district, state, country
         const { error: profileError } = await supabase
           .from('profiles')
           .update({
@@ -139,6 +171,11 @@ export default function RegisterScreen() {
             batch_year: batchYear,
             current_year: role === 'student' ? currentYear : null,
             verification_status: role === 'student' ? 'verified' : 'pending',
+            address: address.trim().toLowerCase(),
+            district: finalDistrict,
+            state: finalState,
+            country: finalCountry,
+            city: finalDistrict,
             updated_at: new Date().toISOString(),
           })
           .eq('id', userId);
@@ -360,6 +397,60 @@ export default function RegisterScreen() {
                 </View>
               </View>
             )}
+
+            {/* Address & Structured Location */}
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>Residential / Current Address *</Text>
+              <View style={[styles.inputWrapper, styles.addressInputWrapper]}>
+                <MapPin size={18} color={BrandColors.primary} style={styles.addressIcon} />
+                <TextInput
+                  style={styles.addressInput}
+                  placeholder="Street, Area, District (e.g. 14 Anna Nagar, Chennai)"
+                  placeholderTextColor="#9CA3AF"
+                  value={address}
+                  onChangeText={handleAddressChange}
+                  multiline={true}
+                  textAlignVertical="top"
+                />
+              </View>
+            </View>
+
+            {/* Structured District, State, Country Fields */}
+            <View style={styles.locationFieldsGrid}>
+              <View style={[styles.inputGroup, styles.locationCol]}>
+                <Text style={styles.inputLabel}>District *</Text>
+                <TextInput
+                  style={styles.locationInput}
+                  placeholder="District"
+                  placeholderTextColor="#9CA3AF"
+                  value={district}
+                  onChangeText={setDistrict}
+                  autoCapitalize="words"
+                />
+              </View>
+              <View style={[styles.inputGroup, styles.locationCol]}>
+                <Text style={styles.inputLabel}>State</Text>
+                <TextInput
+                  style={styles.locationInput}
+                  placeholder="State"
+                  placeholderTextColor="#9CA3AF"
+                  value={stateName}
+                  onChangeText={setStateName}
+                  autoCapitalize="words"
+                />
+              </View>
+              <View style={[styles.inputGroup, styles.locationCol]}>
+                <Text style={styles.inputLabel}>Country</Text>
+                <TextInput
+                  style={styles.locationInput}
+                  placeholder="Country"
+                  placeholderTextColor="#9CA3AF"
+                  value={country}
+                  onChangeText={setCountry}
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
 
             {/* Register Action Button */}
             <TouchableOpacity
@@ -668,6 +759,45 @@ const styles = StyleSheet.create({
   yearPillTextActive: {
     color: BrandColors.primary,
     fontWeight: '700',
+  },
+  locationFieldsGrid: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: Spacing.one,
+    width: '100%',
+  },
+  locationCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  locationInput: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 10,
+    height: 44,
+    fontSize: 14,
+    color: Colors.light.text,
+    width: '100%',
+  },
+  addressInputWrapper: {
+    alignItems: 'flex-start',
+    paddingVertical: 10,
+    minHeight: 52,
+  },
+  addressIcon: {
+    marginRight: Spacing.two,
+    marginTop: 2,
+  },
+  addressInput: {
+    flex: 1,
+    fontSize: 14,
+    color: Colors.light.text,
+    minHeight: 44,
+    lineHeight: 20,
+    paddingTop: 0,
+    paddingBottom: 0,
   },
   primaryButton: {
     flexDirection: 'row',

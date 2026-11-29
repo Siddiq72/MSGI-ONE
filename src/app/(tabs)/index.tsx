@@ -669,6 +669,29 @@ export default function HomeScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+
+          {/* Dedicated "Find People by Location" Feature Card */}
+          <TouchableOpacity
+            style={styles.districtFeatureCard}
+            onPress={() => router.push('/directory/district' as any)}
+            activeOpacity={0.88}
+          >
+            <View style={styles.districtIconBox}>
+              <MapPin size={22} color={BrandColors.primary} strokeWidth={2.2} />
+            </View>
+            <View style={styles.districtContent}>
+              <View style={styles.districtTitleRow}>
+                <Text style={styles.districtTitle}>Find People by Location</Text>
+                <View style={styles.districtNewBadge}>
+                  <Text style={styles.districtNewBadgeText}>NEW</Text>
+                </View>
+              </View>
+              <Text style={styles.districtSubtitle}>
+                Search students, alumni & faculty by district, state, or country
+              </Text>
+            </View>
+            <ChevronRight size={18} color={BrandColors.primary} />
+          </TouchableOpacity>
         </View>
 
         {/* Institutional Feed Section */}
@@ -985,6 +1008,63 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
+  },
+  districtFeatureCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.three,
+    marginTop: 10,
+    borderWidth: 1.5,
+    borderColor: '#E9C4D7',
+    shadowColor: BrandColors.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  districtIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: BrandColors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    flexShrink: 0,
+  },
+  districtContent: {
+    flex: 1,
+    minWidth: 0,
+    marginRight: 8,
+  },
+  districtTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 2,
+  },
+  districtTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: BrandColors.primary,
+  },
+  districtNewBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  districtNewBadgeText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  districtSubtitle: {
+    fontSize: 11,
+    color: Colors.light.textSecondary,
+    lineHeight: 15,
   },
   feedSection: {
     marginTop: Spacing.two,

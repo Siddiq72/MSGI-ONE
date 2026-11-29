@@ -316,11 +316,11 @@ export default function PublicProfileScreen() {
             </View>
           )}
 
-          {profile.city && (
+          {(profile.district || profile.city) && (
             <View style={styles.locationRow}>
               <MapPin size={14} color={Colors.light.textSecondary} />
               <Text style={styles.locationText}>
-                {profile.city}{profile.country ? `, ${profile.country}` : ''}
+                {profile.district || profile.city}, {profile.state || 'Tamil Nadu'}{profile.country ? `, ${profile.country}` : ''}
               </Text>
             </View>
           )}
