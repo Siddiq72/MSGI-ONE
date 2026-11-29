@@ -1,35 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TextInput,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BorderRadius, BrandColors, Colors, Spacing } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
+import { OpportunityCategory, OpportunityLocationType } from '@/types/database';
+import { canCreateOpportunities } from '@/utils/permissions';
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
   Building2,
-  MapPin,
-  DollarSign,
-  Tag,
-  Link as LinkIcon,
   Calendar,
-  FileText,
   CheckCircle2,
+  DollarSign,
+  FileText,
+  Link as LinkIcon,
+  MapPin,
   ShieldAlert,
+  Tag,
 } from 'lucide-react-native';
-import { useAuth } from '@/context/AuthContext';
-import { supabase } from '@/lib/supabase';
-import { OpportunityCategory, OpportunityLocationType } from '@/types/database';
-import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
-import { canCreateOpportunities } from '@/utils/permissions';
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 const CATEGORIES: { label: string; value: OpportunityCategory; desc: string }[] = [
   { label: 'Internship', value: 'internship', desc: 'Summer/winter student roles' },
