@@ -17,6 +17,14 @@ export type ReportStatus = 'open' | 'resolved' | 'dismissed';
 
 export type OpportunityApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export type OpportunityCategory = 'internship' | 'job' | 'mentorship' | 'project';
+
+export type OpportunityLocationType = 'remote' | 'onsite' | 'hybrid';
+
+export type OpportunityStatus = 'pending' | 'approved' | 'rejected' | 'closed';
+
+export type OpportunityApplicationStatus = 'submitted' | 'shortlisted' | 'accepted' | 'rejected';
+
 export interface Department {
   id: string;
   code: string;
@@ -135,9 +143,37 @@ export interface Opportunity {
   title: string;
   description: string | null;
   organization: string | null;
+  company_or_org?: string | null;
   type: string | null;
+  category?: OpportunityCategory | string | null;
+  location_type?: OpportunityLocationType | string | null;
+  location?: string | null;
+  stipend_or_compensation?: string | null;
+  application_deadline?: string | null;
+  skills_required?: string[] | null;
   application_url: string | null;
   posted_by: string | null;
   approval_status: OpportunityApprovalStatus;
+  status?: OpportunityStatus | OpportunityApprovalStatus;
   created_at: string;
+  creator?: Profile;
+}
+
+export interface OpportunityApplication {
+  id: string;
+  opportunity_id: string;
+  applicant_id: string;
+  pitch_note: string;
+  portfolio_or_resume_url: string | null;
+  status: OpportunityApplicationStatus;
+  created_at: string;
+  applicant?: Profile;
+  opportunity?: Opportunity;
+}
+
+export interface SavedOpportunity {
+  user_id: string;
+  opportunity_id: string;
+  created_at: string;
+  opportunity?: Opportunity;
 }

@@ -134,14 +134,41 @@ export default function AdminConsoleScreen() {
     try {
       const { data, error } = await supabase
         .from('opportunities')
-        .select('*')
-        .eq('approval_status', 'pending')
+        .select(`
+          id,
+          title,
+          description,
+          organization,
+          company_or_org,
+          type,
+          category,
+          location_type,
+          location,
+          stipend_or_compensation,
+          application_deadline,
+          skills_required,
+          application_url,
+          posted_by,
+          approval_status,
+          status,
+          created_at,
+          creator:profiles!opportunities_posted_by_fkey (
+            id,
+            full_name,
+            role,
+            batch_year,
+            company,
+            designation,
+            departments (code, name)
+          )
+        `)
+        .or('approval_status.eq.pending,status.eq.pending')
         .order('created_at', { ascending: false });
 
       if (error) {
         console.error('Error fetching opportunities queue:', error.message);
       } else {
-        setOppsQueue((data as Opportunity[]) || []);
+        setOppsQueue((data as unknown as Opportunity[]) || []);
       }
     } catch (err) {
       console.error('Error fetching opportunities queue:', err);
@@ -454,6 +481,7 @@ export default function AdminConsoleScreen() {
         .from('opportunities')
         .update({
           approval_status: status,
+          status: status,
         })
         .eq('id', oppId);
 
@@ -686,50 +714,101 @@ export default function AdminConsoleScreen() {
                   </Text>
                 </View>
               ) : (
-                oppsQueue.map((item) => (
-                  <View key={item.id} style={styles.card}>
-                    <Text style={styles.cardTitle}>{item.title}</Text>
-                    {item.organization && (
-                      <Text style={styles.cardSub}>{item.organization} • {item.type || 'Opportunity'}</Text>
-                    )}
-                    {item.description && (
-                      <Text style={styles.descriptionText} numberOfLines={3}>
-                        {item.description}
-                      </Text>
-                    )}
-                    {item.application_url && (
-                      <TouchableOpacity
-                        style={styles.detailRow}
-                        onPress={() => Linking.openURL(item.application_url || '')}
-                      >
-                        <ExternalLink size={14} color="#0A66C2" />
-                        <Text style={[styles.detailText, styles.linkText]}>
-                          View Application URL
-                        </Text>
-                      </TouchableOpacity>
-                    )}
+                oppsQueue.map((item) => {
+                  const company = item.company_or_org || item.organization;
+                  const categoryName = item.category || item.type || 'Opportunity';
+                  const posterName = item.creator?.full_name || 'Alumni / Member';
+                  const dept = item.creator?.departments?.code;
+                  const batch = item.creator?.batch_year;
 
-                    <View style={styles.actionRow}>
-                      <TouchableOpacity
-                        style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
-                        onPress={() => handleModerateOpportunity(item.id, 'approved')}
-                        disabled={actionLoading}
-                      >
-                        <CheckCircle2 size={16} color="#FFFFFF" strokeWidth={2.2} />
-                        <Text style={styles.approveButtonText}>Approve Post</Text>
-                      </TouchableOpacity>
+                  return (
+                    <View key={item.id} style={styles.card}>
+                      <View style={styles.cardHeader}>
+                        <View style={styles.avatarCircle}>
+                          <GraduationCap size={20} color={BrandColors.primary} />
+                        </View>
+                        <View style={styles.cardHeaderInfo}>
+                          <Text style={styles.cardTitle}>{item.title}</Text>
+                          <Text style={styles.cardSub}>
+                            {company ? `${company} • ` : ''}
+                            {categoryName.toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
 
-                      <TouchableOpacity
-                        style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
-                        onPress={() => handleModerateOpportunity(item.id, 'rejected')}
-                        disabled={actionLoading}
-                      >
-                        <XCircle size={16} color={Colors.light.error} />
-                        <Text style={styles.rejectButtonText}>Reject</Text>
-                      </TouchableOpacity>
+                      {/* Poster Details */}
+                      <View style={styles.detailsBox}>
+                        <View style={styles.detailRow}>
+                          <Building2 size={14} color={BrandColors.primary} />
+                          <Text style={styles.detailText}>
+                            Submitted by: <Text style={{ fontWeight: '700' }}>{posterName}</Text>
+                            {dept ? ` (${dept})` : ''}
+                            {batch ? ` • Batch ${batch}` : ''}
+                          </Text>
+                        </View>
+
+                        {item.location_type && (
+                          <View style={styles.detailRow}>
+                            <Briefcase size={14} color={Colors.light.textSecondary} />
+                            <Text style={styles.detailText}>
+                              Mode: {item.location_type.toUpperCase()}
+                              {item.location ? ` • ${item.location}` : ''}
+                              {item.stipend_or_compensation ? ` • ${item.stipend_or_compensation}` : ''}
+                            </Text>
+                          </View>
+                        )}
+
+                        {item.description && (
+                          <Text style={styles.descriptionText} numberOfLines={3}>
+                            {item.description}
+                          </Text>
+                        )}
+
+                        {item.skills_required && item.skills_required.length > 0 && (
+                          <View style={[styles.metaRow, { marginTop: 6 }]}>
+                            {item.skills_required.map((s, idx) => (
+                              <View key={idx} style={styles.badgePill}>
+                                <Text style={styles.badgePillText}>{s}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        )}
+
+                        {item.application_url && (
+                          <TouchableOpacity
+                            style={[styles.detailRow, { marginTop: 6 }]}
+                            onPress={() => Linking.openURL(item.application_url || '')}
+                          >
+                            <ExternalLink size={14} color="#0A66C2" />
+                            <Text style={[styles.detailText, styles.linkText]}>
+                              View Application URL
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      <View style={styles.actionRow}>
+                        <TouchableOpacity
+                          style={[styles.approveButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => handleModerateOpportunity(item.id, 'approved')}
+                          disabled={actionLoading}
+                        >
+                          <CheckCircle2 size={16} color="#FFFFFF" strokeWidth={2.2} />
+                          <Text style={styles.approveButtonText}>Approve Post</Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.rejectButton, actionLoading && styles.buttonDisabled]}
+                          onPress={() => handleModerateOpportunity(item.id, 'rejected')}
+                          disabled={actionLoading}
+                        >
+                          <XCircle size={16} color={Colors.light.error} />
+                          <Text style={styles.rejectButtonText}>Reject</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
-                  </View>
-                ))
+                  );
+                })
               )}
             </View>
           )}
