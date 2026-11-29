@@ -100,17 +100,18 @@ function RootLayoutNav() {
   const router = useRouter();
   const [showSplash, setShowSplash] = useState(true);
 
+  const segs = segments as unknown as string[];
+  const inAuthGroup = segs[0] === '(auth)';
+  const onVerificationPending = inAuthGroup && segs[1] === 'verification-pending';
+  const isWelcomeScreen = inAuthGroup && segs[1] === 'welcome';
+
   useEffect(() => {
     if (loading) return;
 
-    const segs = segments as unknown as string[];
-    const inAuthGroup = segs[0] === '(auth)';
-    const onVerificationPending = inAuthGroup && segs[1] === 'verification-pending';
-
-    // 1. Not logged in -> route to (auth)/login
+    // 1. Not logged in -> route to (auth)/welcome (allowing welcome -> login / register)
     if (!session) {
       if (!inAuthGroup || onVerificationPending) {
-        router.replace('/(auth)/login');
+        router.replace('/(auth)/welcome');
       }
       return;
     }
@@ -132,11 +133,11 @@ function RootLayoutNav() {
     if (inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [session, profile, loading, segments, router]);
+  }, [session, profile, loading, inAuthGroup, onVerificationPending, router]);
 
   return (
     <View style={styles.rootContainer}>
-      <StatusBar style={showSplash ? 'light' : 'dark'} />
+      <StatusBar style={showSplash || isWelcomeScreen ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
