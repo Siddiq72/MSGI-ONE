@@ -70,6 +70,8 @@ function RootLayoutNav() {
       <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="opportunity/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="opportunity/create" options={{ headerShown: false }} />
+      <Stack.Screen name="feed/create" options={{ headerShown: false }} />
+      <Stack.Screen name="feed/[id]" options={{ headerShown: false }} />
     </Stack>
   );
 }

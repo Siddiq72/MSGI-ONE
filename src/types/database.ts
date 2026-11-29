@@ -177,3 +177,49 @@ export interface SavedOpportunity {
   created_at: string;
   opportunity?: Opportunity;
 }
+
+export type InstitutionalPostType = 'announcement' | 'event' | 'spotlight';
+
+export type EventRsvpStatus = 'going' | 'interested';
+
+export interface InstitutionalPost {
+  id: string;
+  author_id: string;
+  post_type: InstitutionalPostType;
+  title: string;
+  body: string;
+  event_date?: string | null;
+  event_location?: string | null;
+  is_pinned: boolean;
+  created_at: string;
+  author?: Profile;
+  reactions_count?: number;
+  comments_count?: number;
+  has_reacted?: boolean;
+  user_rsvp?: EventRsvpStatus | null;
+  going_count?: number;
+  interested_count?: number;
+}
+
+export interface PostReaction {
+  post_id: string;
+  user_id: string;
+  created_at: string;
+}
+
+export interface PostComment {
+  id: string;
+  post_id: string;
+  author_id: string;
+  content: string;
+  created_at: string;
+  author?: Profile;
+}
+
+export interface EventRsvp {
+  post_id: string;
+  user_id: string;
+  status: EventRsvpStatus;
+  created_at: string;
+  user?: Profile;
+}

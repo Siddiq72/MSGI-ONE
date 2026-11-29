@@ -9,6 +9,13 @@ export function canCreateOpportunities(
   return role === 'faculty' || role === 'admin';
 }
 
+export function canPublishFeedPosts(
+  profile: { role?: string | null } | null | undefined
+): boolean {
+  const role = profile?.role?.trim().toLowerCase();
+  return role === 'faculty' || role === 'admin';
+}
+
 export function formatPosterRoleLabel(
   creator?: { role?: string | null; batch_year?: number | null } | null
 ): string {
