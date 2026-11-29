@@ -98,9 +98,13 @@ EXCEPTION
   WHEN OTHERS THEN NULL;
 END $$;
 
--- 7. Trigger: Opportunity Application Status Changes (Shortlisted / Accepted)
-CREATE OR REPLACE FUNCTION public.notify_application_status_change()
-RETURNS trigger AS $$
+-- 101. Trigger: Opportunity Application Status Changes (Shortlisted / Accepted)
+CREATE OR REPLACE FUNCTION public.notify_on_application_status()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
   opp_title text;
 BEGIN
@@ -124,23 +128,27 @@ BEGIN
         ELSE 'Application Accepted! 🚀'
       END,
       'Your application for "' || COALESCE(opp_title, 'an opportunity') || '" was ' || NEW.status || '.',
-      NEW.opportunity_id,
+      NEW.opportunity_id::uuid,
       false
     );
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS trg_notify_application_status ON public.opportunity_applications;
 CREATE TRIGGER trg_notify_application_status
 AFTER UPDATE OF status ON public.opportunity_applications
 FOR EACH ROW
-EXECUTE FUNCTION public.notify_application_status_change();
+EXECUTE FUNCTION public.notify_on_application_status();
 
--- 8. Trigger: New Comment on Post Notification
-CREATE OR REPLACE FUNCTION public.notify_post_comment()
-RETURNS trigger AS $$
+-- 140. Trigger: New Comment on Post Notification
+CREATE OR REPLACE FUNCTION public.notify_on_post_comment()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
   p_author_id uuid;
   p_title text;
@@ -166,16 +174,16 @@ BEGIN
       'feed',
       'New Comment on Your Post 💬',
       COALESCE(c_name, 'A member') || ' commented on "' || COALESCE(p_title, 'your post') || '".',
-      NEW.post_id,
+      NEW.post_id::uuid,
       false
     );
   END IF;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS trg_notify_post_comment ON public.post_comments;
 CREATE TRIGGER trg_notify_post_comment
 AFTER INSERT ON public.post_comments
 FOR EACH ROW
-EXECUTE FUNCTION public.notify_post_comment();
+EXECUTE FUNCTION public.notify_on_post_comment();
