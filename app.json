@@ -58,6 +58,12 @@
         "projectId": "9e037894-2d13-4fc7-89f7-9e96a8f985b1"
       }
     },
-    "owner": "siddiq72s-team"
+    "owner": "siddiq72s-team",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9e037894-2d13-4fc7-89f7-9e96a8f985b1"
+    }
   }
 }
