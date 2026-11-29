@@ -13,7 +13,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   ShieldAlert,
@@ -76,6 +76,7 @@ interface VerificationWithProfile extends AlumniVerification {
 export default function AdminConsoleScreen() {
   const router = useRouter();
   const { profile, loading: authLoading } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('alumni');
   const [loading, setLoading] = useState(false);
@@ -603,7 +604,10 @@ export default function AdminConsoleScreen() {
         </View>
       ) : (
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) + Spacing.six },
+          ]}
           showsVerticalScrollIndicator={false}
         >
           {/* TAB 1: ALUMNI QUEUE */}
@@ -934,7 +938,13 @@ export default function AdminConsoleScreen() {
             activeOpacity={1}
             onPress={() => setRejectModalVisible(false)}
           />
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={styles.modalTitle}>Reject Verification</Text>
             <Text style={styles.modalSubtitle}>
               Optionally provide feedback or notes to the applicant explaining why the verification could not be confirmed.

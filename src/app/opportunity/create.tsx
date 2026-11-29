@@ -29,7 +29,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const CATEGORIES: { label: string; value: OpportunityCategory; desc: string }[] = [
   { label: 'Internship', value: 'internship', desc: 'Summer/winter student roles' },
@@ -47,6 +47,7 @@ const LOCATION_TYPES: { label: string; value: OpportunityLocationType }[] = [
 export default function CreateOpportunityScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [category, setCategory] = useState<OpportunityCategory>('internship');
   const [title, setTitle] = useState('');
@@ -168,7 +169,7 @@ export default function CreateOpportunityScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 60 }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Section: Category */}

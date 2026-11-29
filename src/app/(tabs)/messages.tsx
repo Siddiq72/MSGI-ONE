@@ -12,7 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
   MessageSquare,
@@ -48,6 +48,7 @@ interface CohortGroupItem {
 export default function MessagesScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [activeTab, setActiveTab] = useState<ChatTab>('direct');
   const [loading, setLoading] = useState(false);
@@ -611,7 +612,13 @@ export default function MessagesScreen() {
             activeOpacity={1}
             onPress={() => setCreateModalVisible(false)}
           />
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={styles.modalTitle}>Create Cohort Group</Text>
             <Text style={styles.modalSubtitle}>
               Create a public institutional cohort group discoverable by all MSGI students and alumni.

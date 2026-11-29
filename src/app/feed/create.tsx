@@ -12,7 +12,7 @@ import {
   Platform,
   Switch,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
@@ -60,6 +60,7 @@ const POST_TYPES: {
 export default function CreateFeedPostScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [postType, setPostType] = useState<InstitutionalPostType>('announcement');
   const [title, setTitle] = useState('');
@@ -162,7 +163,7 @@ export default function CreateFeedPostScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 24) + 60 }]}
           keyboardShouldPersistTaps="handled"
         >
           {/* Post Type Selector */}

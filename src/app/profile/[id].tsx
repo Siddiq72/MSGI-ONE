@@ -12,7 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ChevronLeft,
@@ -46,6 +46,7 @@ export default function PublicProfileScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -269,7 +270,13 @@ export default function PublicProfileScreen() {
         )}
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 24) + Spacing.six },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Profile Card Header */}
         <View style={styles.headerCard}>
           <View style={styles.avatar}>
@@ -427,7 +434,13 @@ export default function PublicProfileScreen() {
             activeOpacity={1}
             onPress={() => setConnectModalVisible(false)}
           />
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={styles.modalTitle}>Connect with {profile.full_name}</Text>
             <Text style={styles.modalSubtitle}>Select intent for this institutional connection.</Text>
 
@@ -496,7 +509,13 @@ export default function PublicProfileScreen() {
             activeOpacity={1}
             onPress={() => setReportModalVisible(false)}
           />
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={[styles.modalTitle, { color: Colors.light.error }]}>Report Member</Text>
             <Text style={styles.modalSubtitle}>
               Please explain why you are reporting this account to the MSGI moderation team.

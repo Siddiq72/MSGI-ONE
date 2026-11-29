@@ -14,7 +14,7 @@ import {
   FlatList,
 } from 'react-native';
 import { Link, useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   GraduationCap,
   Briefcase,
@@ -45,6 +45,7 @@ const STUDENT_CURRENT_YEARS = [
 export default function RegisterScreen() {
   const router = useRouter();
   const { refreshProfile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   // Role: Student vs Alumni
   const [role, setRole] = useState<'student' | 'alumni'>('student');
@@ -173,7 +174,10 @@ export default function RegisterScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) + Spacing.six },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >

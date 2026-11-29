@@ -642,7 +642,7 @@ export default function FeedPostDetailScreen() {
         <View
           style={[
             styles.bottomBar,
-            { paddingBottom: Math.max(insets.bottom, 12) + 8 },
+            { paddingBottom: Math.max(insets.bottom, 16) + 4 },
           ]}
         >
           <TextInput

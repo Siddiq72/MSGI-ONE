@@ -641,7 +641,7 @@ export default function ChatRoomScreen() {
             paddingBottom:
               keyboardHeight > 0
                 ? keyboardHeight + 12
-                : Math.max(insets.bottom, 12),
+                : Math.max(insets.bottom, 16),
           },
         ]}
       >

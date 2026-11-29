@@ -12,7 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Search,
@@ -49,6 +49,7 @@ const INTENT_TAGS: { label: string; value: IntentTag; description: string }[] = 
 export default function NetworkScreen() {
   const router = useRouter();
   const { user, profile: currentProfile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [subTab, setSubTab] = useState<SubTab>('discover');
   const [searchQuery, setSearchQuery] = useState('');
@@ -691,7 +692,13 @@ export default function NetworkScreen() {
             activeOpacity={1}
             onPress={() => setConnectModalVisible(false)}
           />
-          <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
+          <View
+            style={[
+              styles.modalCard,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+            onStartShouldSetResponder={() => true}
+          >
             <Text style={styles.modalTitle}>Connect with {targetProfile?.full_name}</Text>
             <Text style={styles.modalSubtitle}>
               Select the purpose of your connection request to set a clear foundation.

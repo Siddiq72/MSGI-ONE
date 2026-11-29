@@ -11,7 +11,7 @@ import {
   Platform,
   ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Clock,
   XCircle,
@@ -30,6 +30,7 @@ import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 
 export default function VerificationPendingScreen() {
   const { user, profile, refreshProfile, signOut } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [linkedinUrl, setLinkedinUrl] = useState('');
   const [institutionalEmail, setInstitutionalEmail] = useState('');
@@ -156,7 +157,10 @@ export default function VerificationPendingScreen() {
         style={styles.keyboardView}
       >
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) + Spacing.six },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
