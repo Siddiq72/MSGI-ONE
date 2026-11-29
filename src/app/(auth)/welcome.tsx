@@ -3,7 +3,6 @@ import {
   View,
   Text,
   Image,
-  ImageBackground,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
@@ -22,71 +21,55 @@ export default function WelcomeScreen() {
       bounces={false}
       showsVerticalScrollIndicator={false}
     >
-      {/* 1. TOP SECTION — College Header Banner (Dark Navy #112239) */}
-      <View style={[styles.headerBanner, { paddingTop: Math.max(insets.top, 14) }]}>
-        <View style={styles.headerRow}>
-          {/* MSEC Logo */}
-          <Image
-            source={require('../../../assets/msec-logo.jpg')}
-            style={styles.collegeLogo}
-            resizeMode="contain"
-          />
+      {/* 1. MERGED TOP HERO & WELCOME CARD (Unified Light Theme #FAFAFC) */}
+      <View style={[styles.heroCard, { paddingTop: insets.top + 20 }]}>
+        {/* Centered MSGI Emblem */}
+        <Image
+          source={require('../../../assets/msgi-logo.jpg')}
+          style={styles.emblem}
+          resizeMode="contain"
+        />
 
-          {/* Institutional Typography */}
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.collegeName}>
-              Meenakshi Sundararajan Engineering College
-            </Text>
-            <Text style={styles.collegeMetaSubtitle}>
-              (An Autonomous Institution) | Managed by IIET Society
-            </Text>
-            <Text style={styles.collegeMetaAffiliation}>
-              Approved by AICTE, New Delhi | Affiliated to Anna University, Chennai
-            </Text>
-            <Text style={styles.collegeMetaResearch}>
-              A Recognized Research Center by Anna University
-            </Text>
-          </View>
+        {/* Institutional Title & Subtitles */}
+        <Text style={styles.institutionTitle}>
+          Meenakshi Sundararajan Group of Institutions
+        </Text>
+        <Text style={styles.institutionSubtitle1}>
+          Managed by IIET Society | Kodambakkam, Chennai
+        </Text>
+        <Text style={styles.institutionSubtitle2}>
+          75+ Years of Educational Excellence • Official Alumni Network
+        </Text>
+
+        {/* Subtle Gold Accent Divider */}
+        <View style={styles.goldDivider} />
+
+        {/* Eyebrow Pill */}
+        <View style={styles.eyebrowBadge}>
+          <Text style={styles.eyebrowBadgeText}>WELCOME TO MSGI ONE</Text>
         </View>
+
+        {/* Greeting Headline */}
+        <Text style={styles.greetingHeadline}>
+          Welcome & Greetings, MSGI Family!
+        </Text>
+
+        {/* Concise Subtext */}
+        <Text style={styles.greetingSubtext}>
+          Connect with students, alumni, and faculty—explore mentorship, career opportunities, and campus updates in one unified hub.
+        </Text>
+
+        {/* Primary CTA Button */}
+        <TouchableOpacity
+          style={styles.ctaButton}
+          activeOpacity={0.85}
+          onPress={() => router.push('/(auth)/login')}
+        >
+          <Text style={styles.ctaButtonText}>Get Started</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* 2. MIDDLE SECTION — Campus Hero Banner + Welcome Greeting & "Get Started" CTA */}
-      <ImageBackground
-        source={require('../../../assets/msec-campus.png')}
-        style={styles.heroBackground}
-        resizeMode="cover"
-      >
-        {/* Dark translucent overlay: rgba(17, 34, 57, 0.58) */}
-        <View style={styles.heroOverlay} />
-
-        <View style={styles.heroContent}>
-          {/* Eyebrow Pill */}
-          <View style={styles.eyebrowBadge}>
-            <Text style={styles.eyebrowBadgeText}>WELCOME TO MSGI ONE</Text>
-          </View>
-
-          {/* Greeting Headline */}
-          <Text style={styles.greetingHeadline}>
-            Welcome & Greetings, MSEC Family!
-          </Text>
-
-          {/* Concise Subtext */}
-          <Text style={styles.greetingSubtext}>
-            Connect with students, alumni, and faculty—explore mentorship, career opportunities, and campus updates in one unified hub.
-          </Text>
-
-          {/* Primary CTA Button */}
-          <TouchableOpacity
-            style={styles.ctaButton}
-            activeOpacity={0.85}
-            onPress={() => router.push('/(auth)/login')}
-          >
-            <Text style={styles.ctaButtonText}>Get Started</Text>
-          </TouchableOpacity>
-        </View>
-      </ImageBackground>
-
-      {/* 3. BOTTOM SECTION — "OUR LEGACY" Institutional Showcase (Light Cool Surface #F4F6F9) */}
+      {/* 2. BOTTOM SECTION — "OUR LEGACY" Institutional Showcase (Light Cool Surface #F4F6F9) */}
       <View
         style={[
           styles.legacySection,
@@ -117,127 +100,107 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#112239',
+    backgroundColor: '#FAFAFC',
   },
   scrollContent: {
     flexGrow: 1,
     backgroundColor: '#F4F6F9',
   },
 
-  /* 1. TOP SECTION */
-  headerBanner: {
-    backgroundColor: '#112239',
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-  },
-  headerRow: {
-    flexDirection: 'row',
+  /* 1. MERGED TOP HERO & WELCOME CARD */
+  heroCard: {
+    backgroundColor: '#FAFAFC',
+    paddingHorizontal: 24,
+    paddingBottom: 32,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
     alignItems: 'center',
   },
-  collegeLogo: {
-    width: 68,
-    height: 68,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
+  emblem: {
+    width: 170,
+    height: 170,
+    marginBottom: 16,
   },
-  headerTextContainer: {
-    flex: 1,
-    marginLeft: 14,
-    justifyContent: 'center',
-  },
-  collegeName: {
+  institutionTitle: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#FFFFFF',
-    lineHeight: 24,
+    color: '#081B3E',
+    textAlign: 'center',
+    lineHeight: 25,
     letterSpacing: -0.2,
   },
-  collegeMetaSubtitle: {
-    fontSize: 12,
+  institutionSubtitle1: {
+    fontSize: 13,
     fontWeight: '500',
-    color: '#D1D9E6',
-    marginTop: 3,
-    lineHeight: 16,
+    color: '#334155',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
   },
-  collegeMetaAffiliation: {
-    fontSize: 12,
-    fontWeight: '400',
-    color: '#D1D9E6',
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  collegeMetaResearch: {
+  institutionSubtitle2: {
     fontSize: 12.5,
-    fontWeight: '500',
-    color: '#E2E8F0',
-    marginTop: 3,
+    fontWeight: '600',
+    color: '#9A7228',
+    textAlign: 'center',
+    marginTop: 4,
     lineHeight: 17,
-    letterSpacing: 0.15,
   },
-
-  /* 2. MIDDLE SECTION */
-  heroBackground: {
-    width: '100%',
-    minHeight: 380,
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  heroOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(17, 34, 57, 0.58)',
-  },
-  heroContent: {
-    paddingHorizontal: 22,
-    paddingVertical: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
+  goldDivider: {
+    width: 56,
+    height: 2,
+    backgroundColor: '#B68B38',
+    marginVertical: 20,
+    borderRadius: 1,
   },
   eyebrowBadge: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: 'rgba(182, 139, 56, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.35)',
+    borderColor: 'rgba(182, 139, 56, 0.35)',
     paddingHorizontal: 14,
     paddingVertical: 5,
     borderRadius: 20,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   eyebrowBadgeText: {
-    color: '#FFFFFF',
+    color: '#081B3E',
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.2,
     textTransform: 'uppercase',
   },
   greetingHeadline: {
-    color: '#FFFFFF',
+    color: '#081B3E',
     fontSize: 25,
     fontWeight: '800',
     textAlign: 'center',
     lineHeight: 32,
     marginBottom: 12,
-    textShadowColor: 'rgba(0, 0, 0, 0.45)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
   },
   greetingSubtext: {
-    color: '#F1F5F9',
+    color: '#475569',
     fontSize: 14.5,
     fontWeight: '400',
     textAlign: 'center',
     lineHeight: 22,
-    maxWidth: 360,
+    maxWidth: 340,
     marginBottom: 24,
   },
   ctaButton: {
-    backgroundColor: '#C8102E',
-    paddingVertical: 14,
-    paddingHorizontal: 42,
-    borderRadius: 28,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.28,
-    shadowRadius: 5,
+    backgroundColor: '#081B3E',
+    borderWidth: 1.5,
+    borderColor: '#B68B38',
+    borderRadius: 999,
+    paddingVertical: 15,
+    paddingHorizontal: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#081B3E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
     elevation: 4,
+    width: '100%',
+    maxWidth: 320,
   },
   ctaButtonText: {
     color: '#FFFFFF',
@@ -246,7 +209,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
 
-  /* 3. BOTTOM SECTION */
+  /* 2. BOTTOM SECTION */
   legacySection: {
     backgroundColor: '#F4F6F9',
     paddingHorizontal: 22,

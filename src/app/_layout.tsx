@@ -103,7 +103,6 @@ function RootLayoutNav() {
   const segs = segments as unknown as string[];
   const inAuthGroup = segs[0] === '(auth)';
   const onVerificationPending = inAuthGroup && segs[1] === 'verification-pending';
-  const isWelcomeScreen = inAuthGroup && segs[1] === 'welcome';
 
   useEffect(() => {
     if (loading) return;
@@ -137,7 +136,7 @@ function RootLayoutNav() {
 
   return (
     <View style={styles.rootContainer}>
-      <StatusBar style={showSplash || isWelcomeScreen ? 'light' : 'dark'} />
+      <StatusBar style={showSplash ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
