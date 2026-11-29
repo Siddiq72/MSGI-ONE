@@ -9,6 +9,8 @@ import {
   Alert,
   Modal,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -416,11 +418,15 @@ export default function PublicProfileScreen() {
         animationType="fade"
         onRequestClose={() => setConnectModalVisible(false)}
       >
-        <TouchableOpacity
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setConnectModalVisible(false)}
         >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setConnectModalVisible(false)}
+          />
           <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
             <Text style={styles.modalTitle}>Connect with {profile.full_name}</Text>
             <Text style={styles.modalSubtitle}>Select intent for this institutional connection.</Text>
@@ -471,7 +477,7 @@ export default function PublicProfileScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* REPORT MODAL */}
@@ -481,11 +487,15 @@ export default function PublicProfileScreen() {
         animationType="fade"
         onRequestClose={() => setReportModalVisible(false)}
       >
-        <TouchableOpacity
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setReportModalVisible(false)}
         >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setReportModalVisible(false)}
+          />
           <View style={styles.modalCard} onStartShouldSetResponder={() => true}>
             <Text style={[styles.modalTitle, { color: Colors.light.error }]}>Report Member</Text>
             <Text style={styles.modalSubtitle}>
@@ -522,7 +532,7 @@ export default function PublicProfileScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

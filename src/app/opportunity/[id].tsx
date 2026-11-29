@@ -675,58 +675,65 @@ export default function OpportunityDetailScreen() {
       >
         <KeyboardAvoidingView
           style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 40 : 0}
         >
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Apply for {opportunity.title}</Text>
-            <Text style={styles.modalSub}>
-              Share a tailored introduction and link your relevant projects or resume.
-            </Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 10 }}
+            >
+              <Text style={styles.modalTitle}>Apply for {opportunity.title}</Text>
+              <Text style={styles.modalSub}>
+                Share a tailored introduction and link your relevant projects or resume.
+              </Text>
 
-            <Text style={styles.modalInputLabel}>Pitch Note *</Text>
-            <TextInput
-              style={[styles.modalInput, styles.modalMultilineInput]}
-              placeholder="Why are you a great fit? Mention relevant coursework, skills, or prior projects..."
-              placeholderTextColor={Colors.light.textSecondary}
-              value={pitchNote}
-              onChangeText={setPitchNote}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
+              <Text style={styles.modalInputLabel}>Pitch Note *</Text>
+              <TextInput
+                style={[styles.modalInput, styles.modalMultilineInput]}
+                placeholder="Why are you a great fit? Mention relevant coursework, skills, or prior projects..."
+                placeholderTextColor={Colors.light.textSecondary}
+                value={pitchNote}
+                onChangeText={setPitchNote}
+                multiline
+                numberOfLines={4}
+                textAlignVertical="top"
+              />
 
-            <Text style={styles.modalInputLabel}>Portfolio / Resume / GitHub URL</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="https://github.com/yourhandle or Google Drive link"
-              placeholderTextColor={Colors.light.textSecondary}
-              value={portfolioUrl}
-              onChangeText={setPortfolioUrl}
-              autoCapitalize="none"
-              keyboardType="url"
-            />
+              <Text style={styles.modalInputLabel}>Portfolio / Resume / GitHub URL</Text>
+              <TextInput
+                style={styles.modalInput}
+                placeholder="https://github.com/yourhandle or Google Drive link"
+                placeholderTextColor={Colors.light.textSecondary}
+                value={portfolioUrl}
+                onChangeText={setPortfolioUrl}
+                autoCapitalize="none"
+                keyboardType="url"
+              />
 
-            <View style={styles.modalActionsRow}>
-              <TouchableOpacity
-                style={styles.modalCancelButton}
-                onPress={() => setApplyModalVisible(false)}
-                disabled={applying}
-              >
-                <Text style={styles.modalCancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
+              <View style={styles.modalActionsRow}>
+                <TouchableOpacity
+                  style={styles.modalCancelButton}
+                  onPress={() => setApplyModalVisible(false)}
+                  disabled={applying}
+                >
+                  <Text style={styles.modalCancelButtonText}>Cancel</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.modalSubmitButton, applying && styles.buttonDisabled]}
-                onPress={handleSubmitApplication}
-                disabled={applying}
-              >
-                {applying ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.modalSubmitButtonText}>Send Application</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={[styles.modalSubmitButton, applying && styles.buttonDisabled]}
+                  onPress={handleSubmitApplication}
+                  disabled={applying}
+                >
+                  {applying ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.modalSubmitButtonText}>Send Application</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>

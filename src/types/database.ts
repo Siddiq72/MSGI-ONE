@@ -48,6 +48,7 @@ export interface Profile {
   country: string | null;
   skills: string[] | null;
   interests: string[] | null;
+  expo_push_token?: string | null;
   created_at: string;
   updated_at: string;
   departments?: {
@@ -116,12 +117,15 @@ export interface Message {
   sender?: Profile;
 }
 
+export type NotificationType = 'connection' | 'application' | 'feed' | 'message' | 'system';
+
 export interface Notification {
   id: string;
   user_id: string;
-  type: string;
+  type: NotificationType | string;
   title: string;
   body: string;
+  reference_id?: string | null;
   is_read: boolean;
   created_at: string;
 }

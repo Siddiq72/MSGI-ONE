@@ -155,7 +155,8 @@ export default function CreateOpportunityScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -166,7 +167,10 @@ export default function CreateOpportunityScreen() {
           <View style={{ width: 22 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
           {/* Section: Category */}
           <Text style={styles.sectionLabel}>Opportunity Category *</Text>
           <View style={styles.categoryGrid}>
@@ -383,7 +387,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.four,
-    paddingBottom: Spacing.six,
+    paddingBottom: 140,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',

@@ -3,6 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { NotificationProvider } from '@/context/NotificationContext';
 import { BrandColors, Colors } from '@/constants/theme';
 
 // Prevent splash screen auto hide
@@ -72,6 +73,7 @@ function RootLayoutNav() {
       <Stack.Screen name="opportunity/create" options={{ headerShown: false }} />
       <Stack.Screen name="feed/create" options={{ headerShown: false }} />
       <Stack.Screen name="feed/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="notifications" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -79,7 +81,9 @@ function RootLayoutNav() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <NotificationProvider>
+        <RootLayoutNav />
+      </NotificationProvider>
     </AuthProvider>
   );
 }

@@ -30,8 +30,10 @@ import {
   Check,
   ChevronRight,
   Star,
+  Bell,
 } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationContext';
 import { supabase } from '@/lib/supabase';
 import {
   InstitutionalPost,
@@ -53,6 +55,7 @@ const CATEGORIES: { label: string; value: CategoryFilter }[] = [
 export default function HomeScreen() {
   const router = useRouter();
   const { profile, user } = useAuth();
+  const { unreadCount } = useNotifications();
 
   const [posts, setPosts] = useState<InstitutionalPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -514,17 +517,36 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {/* Publish Button strictly gated for Faculty & Admin */}
-            {canPublish && (
+            <View style={styles.headerActions}>
+              {/* Notification Bell Badge */}
               <TouchableOpacity
-                style={styles.publishButton}
-                onPress={() => router.push('/feed/create' as any)}
+                style={styles.notificationBellBtn}
+                onPress={() => router.push('/notifications' as any)}
                 activeOpacity={0.8}
+                accessibilityLabel="Notifications"
               >
-                <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
-                <Text style={styles.publishButtonText}>Publish</Text>
+                <Bell size={20} color={BrandColors.primary} strokeWidth={2.2} />
+                {unreadCount > 0 && (
+                  <View style={styles.notificationBadge}>
+                    <Text style={styles.notificationBadgeText}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                )}
               </TouchableOpacity>
-            )}
+
+              {/* Publish Button strictly gated for Faculty & Admin */}
+              {canPublish && (
+                <TouchableOpacity
+                  style={styles.publishButton}
+                  onPress={() => router.push('/feed/create' as any)}
+                  activeOpacity={0.8}
+                >
+                  <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
+                  <Text style={styles.publishButtonText}>Publish</Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
 
           {/* User Welcome Card */}
@@ -763,6 +785,44 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '500',
     color: Colors.light.textSecondary,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  notificationBellBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: BorderRadius.full,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+    flexShrink: 0,
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#E11D48',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  notificationBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    lineHeight: 12,
   },
   publishButton: {
     flexDirection: 'row',

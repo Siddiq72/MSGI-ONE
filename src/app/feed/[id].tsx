@@ -12,7 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
@@ -46,6 +46,7 @@ export default function FeedPostDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user, profile } = useAuth();
+  const insets = useSafeAreaInsets();
 
   const [post, setPost] = useState<InstitutionalPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -394,7 +395,7 @@ export default function FeedPostDetailScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {/* Header */}
         <View style={styles.header}>
@@ -409,7 +410,12 @@ export default function FeedPostDetailScreen() {
           </TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 16) + 100 },
+          ]}
+        >
           {/* Metadata Pill Row */}
           <View style={styles.metaPillRow}>
             <View style={[styles.typePill, { backgroundColor: typeLabel.bg }]}>
@@ -633,7 +639,12 @@ export default function FeedPostDetailScreen() {
         </ScrollView>
 
         {/* Bottom Comment Input Bar */}
-        <View style={styles.bottomBar}>
+        <View
+          style={[
+            styles.bottomBar,
+            { paddingBottom: Math.max(insets.bottom, 12) + 8 },
+          ]}
+        >
           <TextInput
             style={styles.commentTextInput}
             placeholder="Write a comment or question..."
@@ -696,7 +707,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.four,
-    paddingBottom: 90,
+    paddingBottom: 100,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
