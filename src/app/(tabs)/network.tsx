@@ -4,9 +4,11 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
+  RefreshControl,
   Modal,
   Alert,
   KeyboardAvoidingView,
@@ -39,6 +41,7 @@ import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
 import { formatLocationString } from '@/utils/locationParser';
 
 type SubTab = 'discover' | 'requests';
+type RoleFilter = 'all' | 'alumni' | 'student' | 'mentors';
 
 const INTENT_TAGS: { label: string; value: IntentTag; description: string }[] = [
   { label: 'Mentorship', value: 'mentorship', description: 'Seeking or offering career / domain guidance' },
@@ -47,6 +50,8 @@ const INTENT_TAGS: { label: string; value: IntentTag; description: string }[] = 
   { label: 'Networking', value: 'networking', description: 'Institutional connection & expanding network' },
   { label: 'Collaboration', value: 'collaboration', description: 'Projects, startups & hackathons' },
 ];
+
+const PAGE_SIZE = 25;
 
 export default function NetworkScreen() {
   const router = useRouter();
@@ -60,6 +65,10 @@ export default function NetworkScreen() {
   // Directory profiles
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
 
   // Connections & Blocks
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -125,57 +134,132 @@ export default function NetworkScreen() {
   }, [user]);
 
   // 2. Fetch discoverable profiles
-  const fetchProfiles = useCallback(async () => {
-    if (!user) return;
-    try {
-      setLoadingProfiles(true);
-      const { data, error } = await supabase
-        .from('profiles')
-        .select(`
-          id,
-          full_name,
-          role,
-          verification_status,
-          department_id,
-          batch_year,
-          current_year,
-          company,
-          designation,
-          address,
-          district,
-          state,
-          city,
-          country,
-          skills,
-          interests,
-          bio,
-          created_at,
-          updated_at,
-          departments (
-            code,
-            name
-          )
-        `)
-        .neq('id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(50);
-
-      if (error) {
-        console.error('Error fetching directory profiles:', error.message);
+  const fetchProfiles = useCallback(
+    async (
+      pageIndex: number = 0,
+      isRefresh: boolean = false,
+      role: RoleFilter = roleFilter,
+      search: string = searchQuery
+    ) => {
+      if (!user) return;
+      if (isRefresh) {
+        setRefreshing(true);
+      } else if (pageIndex === 0) {
+        setLoadingProfiles(true);
       } else {
-        setProfiles((data as unknown as Profile[]) || []);
+        setLoadingMore(true);
       }
-    } catch (err) {
-      console.error('Failed to fetch directory profiles:', err);
-    } finally {
-      setLoadingProfiles(false);
-    }
-  }, [user]);
+
+      try {
+        const from = pageIndex * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+
+        let query = supabase
+          .from('profiles')
+          .select(`
+            id,
+            full_name,
+            role,
+            verification_status,
+            department_id,
+            batch_year,
+            current_year,
+            company,
+            designation,
+            address,
+            district,
+            state,
+            city,
+            country,
+            skills,
+            interests,
+            bio,
+            created_at,
+            updated_at,
+            departments (
+              code,
+              name
+            )
+          `)
+          .neq('id', user.id)
+          .order('created_at', { ascending: false });
+
+        if (role === 'alumni') {
+          query = query.eq('role', 'alumni');
+        } else if (role === 'student') {
+          query = query.eq('role', 'student');
+        } else if (role === 'mentors') {
+          query = query.not('skills', 'is', null).neq('skills', '{}');
+        }
+
+        const trimmed = search.trim();
+        if (trimmed) {
+          const sanitized = trimmed.replace(/[%_,]/g, '');
+          if (sanitized.length > 0) {
+            query = query.or(
+              `full_name.ilike.%${sanitized}%,company.ilike.%${sanitized}%,district.ilike.%${sanitized}%,state.ilike.%${sanitized}%,country.ilike.%${sanitized}%,city.ilike.%${sanitized}%,designation.ilike.%${sanitized}%`
+            );
+          }
+        }
+
+        const { data, error } = await query.range(from, to);
+
+        if (error) {
+          console.error('Error fetching directory profiles:', error.message);
+          if (pageIndex === 0) setProfiles([]);
+          return;
+        }
+
+        const newProfiles = (data as unknown as Profile[]) || [];
+
+        setProfiles((prev) => {
+          if (pageIndex === 0 || isRefresh) {
+            return newProfiles;
+          }
+          const map = new Map(prev.map((item) => [item.id, item]));
+          newProfiles.forEach((item) => map.set(item.id, item));
+          return Array.from(map.values());
+        });
+
+        setHasMore(newProfiles.length === PAGE_SIZE);
+        setPage(pageIndex);
+      } catch (err) {
+        console.error('Failed to fetch directory profiles:', err);
+      } finally {
+        setLoadingProfiles(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    },
+    [user, roleFilter, searchQuery]
+  );
 
   useEffect(() => {
     fetchConnectionsAndBlocks();
-    fetchProfiles();
-  }, [fetchConnectionsAndBlocks, fetchProfiles]);
+  }, [fetchConnectionsAndBlocks]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(0);
+      setHasMore(true);
+      fetchProfiles(0, false, roleFilter, searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, roleFilter, fetchProfiles]);
+
+  const handleRefresh = async () => {
+    setPage(0);
+    setHasMore(true);
+    await Promise.all([
+      fetchConnectionsAndBlocks(),
+      fetchProfiles(0, true, roleFilter, searchQuery),
+    ]);
+  };
+
+  const handleLoadMore = () => {
+    if (loadingProfiles || loadingMore || !hasMore) return;
+    fetchProfiles(page + 1, false, roleFilter, searchQuery);
+  };
 
   // Map of profile ID -> Connection object for instant lookup
   const connectionMap = useMemo(() => {
@@ -188,48 +272,10 @@ export default function NetworkScreen() {
     return map;
   }, [connections, user]);
 
-  // Filtered profiles for discovery
-  const filteredProfiles = useMemo(() => {
-    return profiles.filter((p) => {
-      // Exclude blocked users
-      if (blockedUserIds.includes(p.id)) return false;
-
-      // Role filter
-      if (roleFilter === 'alumni' && p.role !== 'alumni') return false;
-      if (roleFilter === 'student' && p.role !== 'student') return false;
-      if (roleFilter === 'mentors' && (!p.skills || p.skills.length === 0)) return false;
-
-      // Search query (name, company, skills, district, state, country, city, address)
-      if (searchQuery.trim()) {
-        const query = searchQuery.trim().toLowerCase();
-        const matchesName = p.full_name?.toLowerCase().includes(query) ?? false;
-        const matchesCompany = p.company?.toLowerCase().includes(query) ?? false;
-        const matchesDistrict = p.district?.toLowerCase().includes(query) ?? false;
-        const matchesState = p.state?.toLowerCase().includes(query) ?? false;
-        const matchesCountry = p.country?.toLowerCase().includes(query) ?? false;
-        const matchesCity = p.city?.toLowerCase().includes(query) ?? false;
-        const matchesAddress = p.address?.toLowerCase().includes(query) ?? false;
-        const matchesDept = p.departments?.code?.toLowerCase().includes(query) ?? false;
-        const matchesSkills = p.skills?.some((s) => s.toLowerCase().includes(query)) ?? false;
-
-        if (
-          !matchesName &&
-          !matchesCompany &&
-          !matchesDistrict &&
-          !matchesState &&
-          !matchesCountry &&
-          !matchesCity &&
-          !matchesAddress &&
-          !matchesDept &&
-          !matchesSkills
-        ) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [profiles, blockedUserIds, roleFilter, searchQuery]);
+  // Filtered profiles for discovery (excluding blocked users)
+  const displayProfiles = useMemo(() => {
+    return profiles.filter((p) => !blockedUserIds.includes(p.id));
+  }, [profiles, blockedUserIds]);
 
   // Pending incoming requests
   const incomingRequests = useMemo(() => {
@@ -340,6 +386,184 @@ export default function NetworkScreen() {
     }
   };
 
+  const renderDiscoverHeader = () => (
+    <>
+      {/* Search Bar */}
+      <View style={styles.searchWrapper}>
+        <Search size={18} color={Colors.light.textSecondary} style={styles.searchIcon} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search by name, company, skills, or city..."
+          placeholderTextColor={Colors.light.textMuted}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <X size={16} color={Colors.light.textSecondary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Filter Chips */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filterRow}
+      >
+        <TouchableOpacity
+          style={[styles.filterChip, roleFilter === 'all' && styles.filterChipActive]}
+          onPress={() => setRoleFilter('all')}
+        >
+          <Text style={[styles.filterChipText, roleFilter === 'all' && styles.filterChipTextActive]}>
+            All Members
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.filterChip, roleFilter === 'alumni' && styles.filterChipActive]}
+          onPress={() => setRoleFilter('alumni')}
+        >
+          <ShieldCheck size={14} color={roleFilter === 'alumni' ? '#FFFFFF' : Colors.light.verified} />
+          <Text style={[styles.filterChipText, roleFilter === 'alumni' && styles.filterChipTextActive]}>
+            Verified Alumni
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.filterChip, roleFilter === 'student' && styles.filterChipActive]}
+          onPress={() => setRoleFilter('student')}
+        >
+          <Text style={[styles.filterChipText, roleFilter === 'student' && styles.filterChipTextActive]}>
+            Students
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.filterChip, roleFilter === 'mentors' && styles.filterChipActive]}
+          onPress={() => setRoleFilter('mentors')}
+        >
+          <Sparkles size={14} color={roleFilter === 'mentors' ? '#FFFFFF' : BrandColors.primary} />
+          <Text style={[styles.filterChipText, roleFilter === 'mentors' && styles.filterChipTextActive]}>
+            Mentors
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </>
+  );
+
+  const renderProfileCard = ({ item: p }: { item: Profile }) => {
+    const conn = connectionMap.get(p.id);
+    const isVerified = p.role === 'alumni' && p.verification_status === 'verified';
+
+    return (
+      <TouchableOpacity
+        key={p.id}
+        style={styles.profileCard}
+        activeOpacity={0.9}
+        onPress={() => router.push({ pathname: '/profile/[id]', params: { id: p.id } })}
+      >
+        <View style={styles.profileCardHeader}>
+          {/* Avatar */}
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>
+              {p.full_name ? p.full_name.charAt(0).toUpperCase() : 'M'}
+            </Text>
+          </View>
+
+          {/* Info */}
+          <View style={styles.profileInfo}>
+            <View style={styles.nameRow}>
+              <Text style={styles.profileName} numberOfLines={1}>
+                {p.full_name || 'MSGI Member'}
+              </Text>
+              {isVerified && (
+                <ShieldCheck size={16} color={Colors.light.verified} strokeWidth={2.5} />
+              )}
+            </View>
+
+            <Text style={styles.roleSubtext}>
+              {getRoleDisplayLabel(p.role, p.verification_status)}
+              {p.departments ? ` • ${p.departments.code}` : ''}
+              {p.batch_year ? ` '${String(p.batch_year).slice(-2)}` : ''}
+            </Text>
+
+            {p.company && (
+              <View style={styles.metaRow}>
+                <Briefcase size={13} color={Colors.light.textSecondary} />
+                <Text style={styles.companyText} numberOfLines={1}>
+                  {p.designation ? `${p.designation} at ` : ''}{p.company}
+                </Text>
+              </View>
+            )}
+
+            {(p.district || p.city || p.state) && (
+              <View style={styles.metaRow}>
+                <MapPin size={13} color={BrandColors.primary} />
+                <Text style={[styles.companyText, { color: BrandColors.primary, fontWeight: '600' }]} numberOfLines={1}>
+                  {formatLocationString(p)}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Skills pills */}
+        {p.skills && p.skills.length > 0 && (
+          <View style={styles.skillsRow}>
+            {p.skills.slice(0, 3).map((skill, idx) => (
+              <View key={idx} style={styles.skillBadge}>
+                <Text style={styles.skillText}>{skill}</Text>
+              </View>
+            ))}
+            {p.skills.length > 3 && (
+              <Text style={styles.moreSkillsText}>+{p.skills.length - 3} more</Text>
+            )}
+          </View>
+        )}
+
+        {/* Bottom Action Footer */}
+        <View style={styles.cardFooter}>
+          <TouchableOpacity
+            style={styles.viewProfileLink}
+            onPress={() => router.push({ pathname: '/profile/[id]', params: { id: p.id } })}
+          >
+            <Text style={styles.viewProfileText}>View Profile</Text>
+            <ChevronRight size={14} color={BrandColors.primary} />
+          </TouchableOpacity>
+
+          {/* Connection Button */}
+          {conn?.status === 'accepted' ? (
+            <TouchableOpacity
+              style={styles.messageButton}
+              onPress={() => handleMessageUser(p)}
+            >
+              <MessageSquare size={14} color="#FFFFFF" />
+              <Text style={styles.messageButtonText}>Message</Text>
+            </TouchableOpacity>
+          ) : conn?.status === 'pending' ? (
+            <View style={styles.pendingBadge}>
+              <Clock size={12} color={Colors.light.pending} />
+              <Text style={styles.pendingBadgeText}>
+                {conn.requester_id === user?.id ? 'Requested' : 'Pending Request'}
+              </Text>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.connectButton}
+              onPress={() => handleOpenConnect(p)}
+            >
+              <UserPlus size={14} color="#FFFFFF" strokeWidth={2} />
+              <Text style={styles.connectButtonText}>Connect</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
       {/* Institutional Top Header */}
@@ -383,210 +607,68 @@ export default function NetworkScreen() {
 
       {/* SUB-TAB 1: DISCOVER DIRECTORY */}
       {subTab === 'discover' && (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* Search Bar */}
-          <View style={styles.searchWrapper}>
-            <Search size={18} color={Colors.light.textSecondary} style={styles.searchIcon} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search by name, company, skills, or city..."
-              placeholderTextColor={Colors.light.textMuted}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCapitalize="none"
-              autoCorrect={false}
+        <FlatList
+          data={displayProfiles}
+          renderItem={renderProfileCard}
+          keyExtractor={(item) => item.id}
+          ListHeaderComponent={renderDiscoverHeader}
+          ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+          ListEmptyComponent={
+            loadingProfiles ? (
+              <View style={styles.centerContainer}>
+                <ActivityIndicator size="large" color={BrandColors.primary} />
+                <Text style={styles.loadingText}>Loading MSGI directory...</Text>
+              </View>
+            ) : (
+              <View style={styles.emptyCard}>
+                <Users size={36} color={Colors.light.textMuted} />
+                <Text style={styles.emptyTitle}>No Members Found</Text>
+                <Text style={styles.emptySubtitle}>
+                  Try adjusting your search criteria or role filters.
+                </Text>
+              </View>
+            )
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator size="small" color={BrandColors.primary} />
+              </View>
+            ) : undefined
+          }
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[BrandColors.primary]}
             />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <X size={16} color={Colors.light.textSecondary} />
-              </TouchableOpacity>
-            )}
-          </View>
-
-          {/* Filter Chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}
-          >
-            <TouchableOpacity
-              style={[styles.filterChip, roleFilter === 'all' && styles.filterChipActive]}
-              onPress={() => setRoleFilter('all')}
-            >
-              <Text style={[styles.filterChipText, roleFilter === 'all' && styles.filterChipTextActive]}>
-                All Members
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.filterChip, roleFilter === 'alumni' && styles.filterChipActive]}
-              onPress={() => setRoleFilter('alumni')}
-            >
-              <ShieldCheck size={14} color={roleFilter === 'alumni' ? '#FFFFFF' : Colors.light.verified} />
-              <Text style={[styles.filterChipText, roleFilter === 'alumni' && styles.filterChipTextActive]}>
-                Verified Alumni
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.filterChip, roleFilter === 'student' && styles.filterChipActive]}
-              onPress={() => setRoleFilter('student')}
-            >
-              <Text style={[styles.filterChipText, roleFilter === 'student' && styles.filterChipTextActive]}>
-                Students
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.filterChip, roleFilter === 'mentors' && styles.filterChipActive]}
-              onPress={() => setRoleFilter('mentors')}
-            >
-              <Sparkles size={14} color={roleFilter === 'mentors' ? '#FFFFFF' : BrandColors.primary} />
-              <Text style={[styles.filterChipText, roleFilter === 'mentors' && styles.filterChipTextActive]}>
-                Mentors
-              </Text>
-            </TouchableOpacity>
-          </ScrollView>
-
-          {/* Profile Cards */}
-          {loadingProfiles ? (
-            <View style={styles.centerContainer}>
-              <ActivityIndicator size="large" color={BrandColors.primary} />
-              <Text style={styles.loadingText}>Loading MSGI directory...</Text>
-            </View>
-          ) : filteredProfiles.length === 0 ? (
-            <View style={styles.emptyCard}>
-              <Users size={36} color={Colors.light.textMuted} />
-              <Text style={styles.emptyTitle}>No Members Found</Text>
-              <Text style={styles.emptySubtitle}>
-                Try adjusting your search criteria or role filters.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.cardList}>
-              {filteredProfiles.map((p) => {
-                const conn = connectionMap.get(p.id);
-                const isVerified = p.role === 'alumni' && p.verification_status === 'verified';
-
-                return (
-                  <TouchableOpacity
-                    key={p.id}
-                    style={styles.profileCard}
-                    activeOpacity={0.9}
-                    onPress={() => router.push({ pathname: '/profile/[id]', params: { id: p.id } })}
-                  >
-                    <View style={styles.profileCardHeader}>
-                      {/* Avatar */}
-                      <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>
-                          {p.full_name ? p.full_name.charAt(0).toUpperCase() : 'M'}
-                        </Text>
-                      </View>
-
-                      {/* Info */}
-                      <View style={styles.profileInfo}>
-                        <View style={styles.nameRow}>
-                          <Text style={styles.profileName} numberOfLines={1}>
-                            {p.full_name || 'MSGI Member'}
-                          </Text>
-                          {isVerified && (
-                            <ShieldCheck size={16} color={Colors.light.verified} strokeWidth={2.5} />
-                          )}
-                        </View>
-
-                        <Text style={styles.roleSubtext}>
-                          {getRoleDisplayLabel(p.role, p.verification_status)}
-                          {p.departments ? ` • ${p.departments.code}` : ''}
-                          {p.batch_year ? ` '${String(p.batch_year).slice(-2)}` : ''}
-                        </Text>
-
-                        {p.company && (
-                          <View style={styles.metaRow}>
-                            <Briefcase size={13} color={Colors.light.textSecondary} />
-                            <Text style={styles.companyText} numberOfLines={1}>
-                              {p.designation ? `${p.designation} at ` : ''}{p.company}
-                            </Text>
-                          </View>
-                        )}
-
-                        {(p.district || p.city || p.state) && (
-                          <View style={styles.metaRow}>
-                            <MapPin size={13} color={BrandColors.primary} />
-                            <Text style={[styles.companyText, { color: BrandColors.primary, fontWeight: '600' }]} numberOfLines={1}>
-                              {formatLocationString(p)}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    </View>
-
-                    {/* Skills pills */}
-                    {p.skills && p.skills.length > 0 && (
-                      <View style={styles.skillsRow}>
-                        {p.skills.slice(0, 3).map((skill, idx) => (
-                          <View key={idx} style={styles.skillBadge}>
-                            <Text style={styles.skillText}>{skill}</Text>
-                          </View>
-                        ))}
-                        {p.skills.length > 3 && (
-                          <Text style={styles.moreSkillsText}>+{p.skills.length - 3} more</Text>
-                        )}
-                      </View>
-                    )}
-
-                    {/* Bottom Action Footer */}
-                    <View style={styles.cardFooter}>
-                      <TouchableOpacity
-                        style={styles.viewProfileLink}
-                        onPress={() => router.push({ pathname: '/profile/[id]', params: { id: p.id } })}
-                      >
-                        <Text style={styles.viewProfileText}>View Profile</Text>
-                        <ChevronRight size={14} color={BrandColors.primary} />
-                      </TouchableOpacity>
-
-                      {/* Connection Button */}
-                      {conn?.status === 'accepted' ? (
-                        <TouchableOpacity
-                          style={styles.messageButton}
-                          onPress={() => handleMessageUser(p)}
-                        >
-                          <MessageSquare size={14} color="#FFFFFF" />
-                          <Text style={styles.messageButtonText}>Message</Text>
-                        </TouchableOpacity>
-                      ) : conn?.status === 'pending' ? (
-                        <View style={styles.pendingBadge}>
-                          <Clock size={12} color={Colors.light.pending} />
-                          <Text style={styles.pendingBadgeText}>
-                            {conn.requester_id === user?.id ? 'Requested' : 'Pending Request'}
-                          </Text>
-                        </View>
-                      ) : (
-                        <TouchableOpacity
-                          style={styles.connectButton}
-                          onPress={() => handleOpenConnect(p)}
-                        >
-                          <UserPlus size={14} color="#FFFFFF" strokeWidth={2} />
-                          <Text style={styles.connectButtonText}>Connect</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-        </ScrollView>
+          }
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        />
       )}
 
       {/* SUB-TAB 2: MY NETWORK & REQUESTS */}
       {subTab === 'requests' && (
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) },
+          ]}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[BrandColors.primary]}
+            />
+          }
         >
           {/* Section: Incoming Requests */}
           <Text style={styles.sectionTitle}>
@@ -1166,6 +1248,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.light.textSecondary,
     marginTop: 8,
+  },
+  footerLoader: {
+    paddingVertical: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyCard: {
     backgroundColor: '#FFFFFF',

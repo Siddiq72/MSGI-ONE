@@ -4,12 +4,13 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   Search,
@@ -51,8 +52,11 @@ const CATEGORIES: { label: string; value: CategoryFilter }[] = [
   { label: 'Projects', value: 'project' },
 ];
 
+const PAGE_SIZE = 25;
+
 export default function OpportunitiesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, profile } = useAuth();
 
   const [activeTab, setActiveTab] = useState<MainTab>('explore');
@@ -60,6 +64,9 @@ export default function OpportunitiesScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
 
   // Data states
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
@@ -73,51 +80,104 @@ export default function OpportunitiesScreen() {
   const canPost = canCreateOpportunities(profile);
 
   // Fetch all approved opportunities
-  const fetchExploreOpportunities = useCallback(async () => {
-    try {
-      const { data, error } = await supabase
-        .from('opportunities')
-        .select(`
-          id,
-          title,
-          description,
-          organization,
-          company_or_org,
-          type,
-          category,
-          location_type,
-          location,
-          stipend_or_compensation,
-          application_deadline,
-          skills_required,
-          application_url,
-          posted_by,
-          approval_status,
-          status,
-          created_at,
-          creator:profiles!opportunities_posted_by_fkey (
-            id,
-            full_name,
-            role,
-            batch_year,
-            company,
-            designation,
-            department_id,
-            departments (code, name)
-          )
-        `)
-        .or('status.eq.approved,approval_status.eq.approved')
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        console.error('Error fetching opportunities:', error.message);
+  const fetchExploreOpportunities = useCallback(
+    async (
+      pageIndex: number = 0,
+      isRefresh: boolean = false,
+      category: CategoryFilter = selectedCategory,
+      search: string = searchQuery
+    ) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else if (pageIndex === 0) {
+        setLoading(true);
       } else {
-        setOpportunities((data as unknown as Opportunity[]) || []);
+        setLoadingMore(true);
       }
-    } catch (err) {
-      console.error('Fetch opportunities error:', err);
-    }
-  }, []);
+
+      try {
+        const from = pageIndex * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+
+        let query = supabase
+          .from('opportunities')
+          .select(`
+            id,
+            title,
+            description,
+            organization,
+            company_or_org,
+            type,
+            category,
+            location_type,
+            location,
+            stipend_or_compensation,
+            application_deadline,
+            skills_required,
+            application_url,
+            posted_by,
+            approval_status,
+            status,
+            created_at,
+            creator:profiles!opportunities_posted_by_fkey (
+              id,
+              full_name,
+              role,
+              batch_year,
+              company,
+              designation,
+              department_id,
+              departments (code, name)
+            )
+          `)
+          .or('status.eq.approved,approval_status.eq.approved')
+          .order('created_at', { ascending: false });
+
+        if (category !== 'all') {
+          query = query.or(`category.eq.${category},type.eq.${category}`);
+        }
+
+        const trimmed = search.trim();
+        if (trimmed) {
+          const sanitized = trimmed.replace(/[%_,]/g, '');
+          if (sanitized.length > 0) {
+            query = query.or(
+              `title.ilike.%${sanitized}%,organization.ilike.%${sanitized}%,company_or_org.ilike.%${sanitized}%,location.ilike.%${sanitized}%`
+            );
+          }
+        }
+
+        const { data, error } = await query.range(from, to);
+
+        if (error) {
+          console.error('Error fetching opportunities:', error.message);
+          if (pageIndex === 0) setOpportunities([]);
+          return;
+        }
+
+        const newOpps = (data as unknown as Opportunity[]) || [];
+
+        setOpportunities((prev) => {
+          if (pageIndex === 0 || isRefresh) {
+            return newOpps;
+          }
+          const map = new Map(prev.map((item) => [item.id, item]));
+          newOpps.forEach((item) => map.set(item.id, item));
+          return Array.from(map.values());
+        });
+
+        setHasMore(newOpps.length === PAGE_SIZE);
+        setPage(pageIndex);
+      } catch (err) {
+        console.error('Fetch opportunities error:', err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    },
+    [selectedCategory, searchQuery]
+  );
 
   // Fetch saved opportunities
   const fetchSavedOpportunities = useCallback(async () => {
@@ -250,31 +310,44 @@ export default function OpportunitiesScreen() {
     }
   }, [user]);
 
-  // Combined loader
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(0);
+      setHasMore(true);
+      fetchExploreOpportunities(0, false, selectedCategory, searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [selectedCategory, searchQuery, fetchExploreOpportunities]);
+
+  useEffect(() => {
+    fetchSavedOpportunities();
+    fetchMyApplications();
+    fetchMyPostings();
+  }, [fetchSavedOpportunities, fetchMyApplications, fetchMyPostings]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setPage(0);
+    setHasMore(true);
     await Promise.all([
-      fetchExploreOpportunities(),
+      fetchExploreOpportunities(0, true, selectedCategory, searchQuery),
       fetchSavedOpportunities(),
       fetchMyApplications(),
       fetchMyPostings(),
     ]);
-    setLoading(false);
-  }, [
-    fetchExploreOpportunities,
-    fetchSavedOpportunities,
-    fetchMyApplications,
-    fetchMyPostings,
-  ]);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    await loadAll();
     setRefreshing(false);
+  };
+
+  const handleLoadMore = () => {
+    if (loading || loadingMore || !hasMore) return;
+    fetchExploreOpportunities(page + 1, false, selectedCategory, searchQuery);
+  };
+
+  const handleCategorySelect = (category: CategoryFilter) => {
+    if (selectedCategory === category) return;
+    setSelectedCategory(category);
+    setPage(0);
+    setHasMore(true);
   };
 
   // Toggle bookmark / save
@@ -314,32 +387,6 @@ export default function OpportunitiesScreen() {
       fetchSavedOpportunities();
     }
   };
-
-  // Filtered opportunities for Explore
-  const filteredOpportunities = useMemo(() => {
-    return opportunities.filter((opp) => {
-      // Category filter
-      if (selectedCategory !== 'all') {
-        const cat = (opp.category || opp.type || '').toLowerCase();
-        if (cat !== selectedCategory.toLowerCase()) return false;
-      }
-
-      // Search filter
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase();
-        const titleMatch = opp.title?.toLowerCase().includes(query);
-        const orgMatch = (opp.company_or_org || opp.organization || '')
-          .toLowerCase()
-          .includes(query);
-        const skillsMatch = (opp.skills_required || []).some((s) =>
-          s.toLowerCase().includes(query)
-        );
-        return titleMatch || orgMatch || skillsMatch;
-      }
-
-      return true;
-    });
-  }, [opportunities, selectedCategory, searchQuery]);
 
   const getCategoryColor = (category?: string | null) => {
     switch ((category || '').toLowerCase()) {
@@ -470,6 +517,53 @@ export default function OpportunitiesScreen() {
     );
   };
 
+  const renderExploreHeader = () => (
+    <View>
+      {/* Search Bar */}
+      <View style={styles.searchBar}>
+        <Search size={18} color={Colors.light.textSecondary} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search by title, company, or skills..."
+          placeholderTextColor={Colors.light.textSecondary}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          clearButtonMode="while-editing"
+        />
+      </View>
+
+      {/* Category Filter Pills */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.categoryScroll}
+      >
+        {CATEGORIES.map((cat) => {
+          const isSelected = selectedCategory === cat.value;
+          return (
+            <TouchableOpacity
+              key={cat.value}
+              style={[
+                styles.categoryFilterPill,
+                isSelected && styles.categoryFilterPillActive,
+              ]}
+              onPress={() => handleCategorySelect(cat.value)}
+            >
+              <Text
+                style={[
+                  styles.categoryFilterPillText,
+                  isSelected && styles.categoryFilterPillTextActive,
+                ]}
+              >
+                {cat.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       {/* Top Header */}
@@ -550,70 +644,20 @@ export default function OpportunitiesScreen() {
         </TouchableOpacity>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[BrandColors.primary]}
-          />
-        }
-      >
-        {/* TAB 1: EXPLORE */}
-        {activeTab === 'explore' && (
-          <View>
-            {/* Search Bar */}
-            <View style={styles.searchBar}>
-              <Search size={18} color={Colors.light.textSecondary} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search by title, company, or skills..."
-                placeholderTextColor={Colors.light.textSecondary}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                clearButtonMode="while-editing"
-              />
-            </View>
-
-            {/* Category Filter Pills */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryScroll}
-            >
-              {CATEGORIES.map((cat) => {
-                const isSelected = selectedCategory === cat.value;
-                return (
-                  <TouchableOpacity
-                    key={cat.value}
-                    style={[
-                      styles.categoryFilterPill,
-                      isSelected && styles.categoryFilterPillActive,
-                    ]}
-                    onPress={() => setSelectedCategory(cat.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.categoryFilterPillText,
-                        isSelected && styles.categoryFilterPillTextActive,
-                      ]}
-                    >
-                      {cat.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
-            {/* Opportunities List */}
-            {loading ? (
+      {activeTab === 'explore' ? (
+        <FlatList
+          data={opportunities}
+          renderItem={({ item }) => renderOpportunityCard(item)}
+          keyExtractor={(item) => item.id}
+          ItemSeparatorComponent={() => <View style={{ height: Spacing.three }} />}
+          ListHeaderComponent={renderExploreHeader}
+          ListEmptyComponent={
+            loading ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color={BrandColors.primary} />
                 <Text style={styles.loadingText}>Loading opportunities...</Text>
               </View>
-            ) : filteredOpportunities.length === 0 ? (
+            ) : (
               <View style={styles.emptyState}>
                 <Briefcase size={44} color={BrandColors.primarySoft} />
                 <Text style={styles.emptyStateTitle}>No Opportunities Found</Text>
@@ -623,13 +667,46 @@ export default function OpportunitiesScreen() {
                     : 'No approved opportunities are currently active. Check back soon!'}
                 </Text>
               </View>
-            ) : (
-              <View style={styles.listContainer}>
-                {filteredOpportunities.map(renderOpportunityCard)}
+            )
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <View style={styles.footerLoader}>
+                <ActivityIndicator size="small" color={BrandColors.primary} />
               </View>
-            )}
-          </View>
-        )}
+            ) : undefined
+          }
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.4}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[BrandColors.primary]}
+            />
+          }
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        />
+      ) : (
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, 24) },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[BrandColors.primary]}
+            />
+          }
+        >
 
         {/* TAB 2: SAVED */}
         {activeTab === 'saved' && (
@@ -832,7 +909,8 @@ export default function OpportunitiesScreen() {
             )}
           </View>
         )}
-      </ScrollView>
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 }
@@ -1090,6 +1168,11 @@ const styles = StyleSheet.create({
     marginTop: 10,
     fontSize: 13,
     color: Colors.light.textSecondary,
+  },
+  footerLoader: {
+    paddingVertical: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyState: {
     alignItems: 'center',

@@ -4,12 +4,13 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
   Share,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
   GraduationCap,
@@ -52,135 +53,191 @@ const CATEGORIES: { label: string; value: CategoryFilter }[] = [
   { label: 'Spotlights', value: 'spotlight' },
 ];
 
+const PAGE_SIZE = 25;
+
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { profile, user } = useAuth();
   const { unreadCount } = useNotifications();
 
   const [posts, setPosts] = useState<InstitutionalPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
 
   const canPublish = canPublishFeedPosts(profile);
 
-  const fetchFeedPosts = useCallback(async () => {
-    try {
-      // 1. Fetch posts with author profiles
-      const { data: postsData, error: postsError } = await supabase
-        .from('institutional_posts')
-        .select(`
-          id,
-          author_id,
-          post_type,
-          title,
-          body,
-          event_date,
-          event_location,
-          is_pinned,
-          created_at,
-          author:profiles!institutional_posts_author_id_fkey (
+  const fetchFeedPosts = useCallback(
+    async (
+      pageIndex: number = 0,
+      isRefresh: boolean = false,
+      category: CategoryFilter = selectedCategory
+    ) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else if (pageIndex === 0) {
+        setLoading(true);
+      } else {
+        setLoadingMore(true);
+      }
+
+      try {
+        const from = pageIndex * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+
+        let query = supabase
+          .from('institutional_posts')
+          .select(`
             id,
-            full_name,
-            role,
-            batch_year,
-            company,
-            designation,
-            department_id,
-            departments (code, name)
-          )
-        `)
-        .order('is_pinned', { ascending: false })
-        .order('created_at', { ascending: false });
+            author_id,
+            post_type,
+            title,
+            body,
+            event_date,
+            event_location,
+            is_pinned,
+            created_at,
+            author:profiles!institutional_posts_author_id_fkey (
+              id,
+              full_name,
+              role,
+              batch_year,
+              company,
+              designation,
+              department_id,
+              departments (code, name)
+            )
+          `)
+          .order('is_pinned', { ascending: false })
+          .order('created_at', { ascending: false });
 
-      if (postsError) {
-        console.error('Error fetching institutional posts:', postsError.message);
-        setPosts([]);
-        return;
+        if (category !== 'all') {
+          query = query.eq('post_type', category);
+        }
+
+        const { data: postsData, error: postsError } = await query.range(from, to);
+
+        if (postsError) {
+          console.error('Error fetching institutional posts:', postsError.message);
+          if (pageIndex === 0) setPosts([]);
+          return;
+        }
+
+        if (!postsData || postsData.length === 0) {
+          if (pageIndex === 0) setPosts([]);
+          setHasMore(false);
+          setPage(pageIndex);
+          return;
+        }
+
+        const postIds = postsData.map((p) => p.id);
+
+        // 2. Fetch reactions for these posts
+        const { data: reactionsData } = await supabase
+          .from('post_reactions')
+          .select('post_id, user_id')
+          .in('post_id', postIds);
+
+        // 3. Fetch comments count for these posts
+        const { data: commentsData } = await supabase
+          .from('post_comments')
+          .select('id, post_id')
+          .in('post_id', postIds);
+
+        // 4. Fetch RSVPs for event posts
+        const { data: rsvpsData } = await supabase
+          .from('event_rsvps')
+          .select('post_id, user_id, status')
+          .in('post_id', postIds);
+
+        // Calculate maps
+        const reactionsCountMap = new Map<string, number>();
+        const userReactedSet = new Set<string>();
+
+        (reactionsData || []).forEach((r: { post_id: string; user_id: string }) => {
+          reactionsCountMap.set(r.post_id, (reactionsCountMap.get(r.post_id) || 0) + 1);
+          if (user && r.user_id === user.id) {
+            userReactedSet.add(r.post_id);
+          }
+        });
+
+        const commentsCountMap = new Map<string, number>();
+        (commentsData || []).forEach((c: { post_id: string }) => {
+          commentsCountMap.set(c.post_id, (commentsCountMap.get(c.post_id) || 0) + 1);
+        });
+
+        const rsvpGoingMap = new Map<string, number>();
+        const rsvpInterestedMap = new Map<string, number>();
+        const userRsvpMap = new Map<string, EventRsvpStatus>();
+
+        (rsvpsData || []).forEach((r: { post_id: string; user_id: string; status: EventRsvpStatus }) => {
+          if (r.status === 'going') {
+            rsvpGoingMap.set(r.post_id, (rsvpGoingMap.get(r.post_id) || 0) + 1);
+          } else if (r.status === 'interested') {
+            rsvpInterestedMap.set(r.post_id, (rsvpInterestedMap.get(r.post_id) || 0) + 1);
+          }
+          if (user && r.user_id === user.id) {
+            userRsvpMap.set(r.post_id, r.status);
+          }
+        });
+
+        const enrichedPosts: InstitutionalPost[] = postsData.map((p: any) => ({
+          ...p,
+          reactions_count: reactionsCountMap.get(p.id) || 0,
+          comments_count: commentsCountMap.get(p.id) || 0,
+          has_reacted: userReactedSet.has(p.id),
+          user_rsvp: userRsvpMap.get(p.id) || null,
+          going_count: rsvpGoingMap.get(p.id) || 0,
+          interested_count: rsvpInterestedMap.get(p.id) || 0,
+        }));
+
+        setPosts((prev) => {
+          if (pageIndex === 0 || isRefresh) {
+            return enrichedPosts;
+          }
+          const existingMap = new Map(prev.map((item) => [item.id, item]));
+          enrichedPosts.forEach((item) => existingMap.set(item.id, item));
+          return Array.from(existingMap.values());
+        });
+
+        setHasMore(postsData.length === PAGE_SIZE);
+        setPage(pageIndex);
+      } catch (err) {
+        console.error('Unexpected error loading feed:', err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
       }
-
-      if (!postsData || postsData.length === 0) {
-        setPosts([]);
-        return;
-      }
-
-      const postIds = postsData.map((p) => p.id);
-
-      // 2. Fetch reactions for these posts
-      const { data: reactionsData } = await supabase
-        .from('post_reactions')
-        .select('post_id, user_id')
-        .in('post_id', postIds);
-
-      // 3. Fetch comments count for these posts
-      const { data: commentsData } = await supabase
-        .from('post_comments')
-        .select('id, post_id')
-        .in('post_id', postIds);
-
-      // 4. Fetch RSVPs for event posts
-      const { data: rsvpsData } = await supabase
-        .from('event_rsvps')
-        .select('post_id, user_id, status')
-        .in('post_id', postIds);
-
-      // Calculate maps
-      const reactionsCountMap = new Map<string, number>();
-      const userReactedSet = new Set<string>();
-
-      (reactionsData || []).forEach((r: { post_id: string; user_id: string }) => {
-        reactionsCountMap.set(r.post_id, (reactionsCountMap.get(r.post_id) || 0) + 1);
-        if (user && r.user_id === user.id) {
-          userReactedSet.add(r.post_id);
-        }
-      });
-
-      const commentsCountMap = new Map<string, number>();
-      (commentsData || []).forEach((c: { post_id: string }) => {
-        commentsCountMap.set(c.post_id, (commentsCountMap.get(c.post_id) || 0) + 1);
-      });
-
-      const rsvpGoingMap = new Map<string, number>();
-      const rsvpInterestedMap = new Map<string, number>();
-      const userRsvpMap = new Map<string, EventRsvpStatus>();
-
-      (rsvpsData || []).forEach((r: { post_id: string; user_id: string; status: EventRsvpStatus }) => {
-        if (r.status === 'going') {
-          rsvpGoingMap.set(r.post_id, (rsvpGoingMap.get(r.post_id) || 0) + 1);
-        } else if (r.status === 'interested') {
-          rsvpInterestedMap.set(r.post_id, (rsvpInterestedMap.get(r.post_id) || 0) + 1);
-        }
-        if (user && r.user_id === user.id) {
-          userRsvpMap.set(r.post_id, r.status);
-        }
-      });
-
-      const enrichedPosts: InstitutionalPost[] = postsData.map((p: any) => ({
-        ...p,
-        reactions_count: reactionsCountMap.get(p.id) || 0,
-        comments_count: commentsCountMap.get(p.id) || 0,
-        has_reacted: userReactedSet.has(p.id),
-        user_rsvp: userRsvpMap.get(p.id) || null,
-        going_count: rsvpGoingMap.get(p.id) || 0,
-        interested_count: rsvpInterestedMap.get(p.id) || 0,
-      }));
-
-      setPosts(enrichedPosts);
-    } catch (err) {
-      console.error('Unexpected error loading feed:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+    },
+    [user, selectedCategory]
+  );
 
   useEffect(() => {
-    fetchFeedPosts();
-  }, [fetchFeedPosts]);
+    fetchFeedPosts(0, false, selectedCategory);
+  }, [fetchFeedPosts, selectedCategory]);
 
   const handleRefresh = async () => {
-    setRefreshing(true);
-    await fetchFeedPosts();
-    setRefreshing(false);
+    setPage(0);
+    setHasMore(true);
+    await fetchFeedPosts(0, true, selectedCategory);
+  };
+
+  const handleLoadMore = () => {
+    if (loading || loadingMore || !hasMore) return;
+    fetchFeedPosts(page + 1, false, selectedCategory);
+  };
+
+  const handleCategorySelect = (category: CategoryFilter) => {
+    if (selectedCategory === category) return;
+    setSelectedCategory(category);
+    setPage(0);
+    setHasMore(true);
+    fetchFeedPosts(0, false, category);
   };
 
   // Toggle Like / Reaction
@@ -218,7 +275,7 @@ export default function HomeScreen() {
       }
     } catch (err) {
       console.error('Reaction toggle error:', err);
-      fetchFeedPosts();
+      fetchFeedPosts(0, true, selectedCategory);
     }
   };
 
@@ -271,7 +328,7 @@ export default function HomeScreen() {
       }
     } catch (err) {
       console.error('RSVP toggle error:', err);
-      fetchFeedPosts();
+      fetchFeedPosts(0, true, selectedCategory);
     }
   };
 
@@ -286,12 +343,6 @@ export default function HomeScreen() {
       console.error('Share error:', err);
     }
   };
-
-  // Filtered posts
-  const filteredPosts = useMemo(() => {
-    if (selectedCategory === 'all') return posts;
-    return posts.filter((p) => p.post_type === selectedCategory);
-  }, [posts, selectedCategory]);
 
   const getPostTypeConfig = (type: InstitutionalPostType) => {
     switch (type) {
@@ -491,252 +542,252 @@ export default function HomeScreen() {
     );
   };
 
-  return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[BrandColors.primary]}
-          />
-        }
-      >
-        {/* Polished Institutional Welcome Header */}
-        <View style={styles.header}>
-          <View style={styles.headerTop}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandBadge}>
-                <GraduationCap size={22} color="#FFFFFF" />
-              </View>
-              <View style={styles.brandTextContainer}>
-                <Text style={styles.institutionName}>MSGI ONE</Text>
-                <Text style={styles.campusSubtitle}>Meenakshi Sundararajan</Text>
-              </View>
+  const renderHeader = () => (
+    <>
+      {/* Polished Institutional Welcome Header */}
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <View style={styles.brandRow}>
+            <View style={styles.brandBadge}>
+              <GraduationCap size={22} color="#FFFFFF" />
             </View>
-
-            <View style={styles.headerActions}>
-              {/* Notification Bell Badge */}
-              <TouchableOpacity
-                style={styles.notificationBellBtn}
-                onPress={() => router.push('/notifications' as any)}
-                activeOpacity={0.8}
-                accessibilityLabel="Notifications"
-              >
-                <Bell size={20} color={BrandColors.primary} strokeWidth={2.2} />
-                {unreadCount > 0 && (
-                  <View style={styles.notificationBadge}>
-                    <Text style={styles.notificationBadgeText}>
-                      {unreadCount > 99 ? '99+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              {/* Publish Button strictly gated for Faculty & Admin */}
-              {canPublish && (
-                <TouchableOpacity
-                  style={styles.publishButton}
-                  onPress={() => router.push('/feed/create' as any)}
-                  activeOpacity={0.8}
-                >
-                  <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
-                  <Text style={styles.publishButtonText}>Publish</Text>
-                </TouchableOpacity>
-              )}
+            <View style={styles.brandTextContainer}>
+              <Text style={styles.institutionName}>MSGI ONE</Text>
+              <Text style={styles.campusSubtitle}>Meenakshi Sundararajan</Text>
             </View>
           </View>
 
-          {/* User Welcome Card */}
-          <View style={styles.userCard}>
-            <View style={styles.userCardHeader}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {profile?.full_name ? profile.full_name.charAt(0).toUpperCase() : 'M'}
-                </Text>
-              </View>
-              <View style={styles.userInfo}>
-                <Text style={styles.greeting}>Welcome back,</Text>
-                <Text style={styles.userName} numberOfLines={1}>
-                  {profile?.full_name || user?.email?.split('@')[0] || 'Member'}
-                </Text>
-              </View>
-            </View>
-
-            {/* Badges Row */}
-            <View style={styles.badgesRow}>
-              {/* Role Badge */}
-              <View
-                style={[
-                  styles.roleBadge,
-                  profile?.role === 'admin'
-                    ? styles.roleBadgeAdmin
-                    : profile?.role === 'faculty'
-                    ? styles.roleBadgeFaculty
-                    : profile?.role === 'alumni'
-                    ? styles.roleBadgeAlumni
-                    : styles.roleBadgeStudent,
-                ]}
-              >
-                <Text style={styles.roleBadgeText}>{roleDisplay}</Text>
-              </View>
-
-              {/* Verified Badge for verified alumni */}
-              {isVerifiedAlumni && (
-                <View style={styles.verifiedBadge}>
-                  <ShieldCheck size={14} color="#FFFFFF" strokeWidth={2.5} />
-                  <Text style={styles.verifiedBadgeText}>Verified Alumni</Text>
-                </View>
-              )}
-
-              {/* Department Badge */}
-              {profile?.departments?.code && (
-                <View style={styles.departmentBadge}>
-                  <Building2 size={13} color={BrandColors.primary} />
-                  <Text style={styles.departmentBadgeText}>
-                    {profile.departments.code}
-                    {profile.batch_year ? ` '${String(profile.batch_year).slice(-2)}` : ''}
+          <View style={styles.headerActions}>
+            {/* Notification Bell Badge */}
+            <TouchableOpacity
+              style={styles.notificationBellBtn}
+              onPress={() => router.push('/notifications' as any)}
+              activeOpacity={0.8}
+              accessibilityLabel="Notifications"
+            >
+              <Bell size={20} color={BrandColors.primary} strokeWidth={2.2} />
+              {unreadCount > 0 && (
+                <View style={styles.notificationBadge}>
+                  <Text style={styles.notificationBadgeText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
                   </Text>
                 </View>
               )}
-            </View>
+            </TouchableOpacity>
+
+            {/* Publish Button strictly gated for Faculty & Admin */}
+            {canPublish && (
+              <TouchableOpacity
+                style={styles.publishButton}
+                onPress={() => router.push('/feed/create' as any)}
+                activeOpacity={0.8}
+              >
+                <Plus size={16} color="#FFFFFF" strokeWidth={2.4} />
+                <Text style={styles.publishButtonText}>Publish</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
-        {/* Quick Navigation Cards (Explore Network) */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Explore Network</Text>
-          <View style={styles.quickNavRow}>
-            {/* Mentors & Directory */}
-            <TouchableOpacity
-              style={styles.quickNavCard}
-              onPress={() => router.push('/(tabs)/network')}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.cardIconBox, { backgroundColor: '#EEF2FF' }]}>
-                <Users size={18} color="#4F46E5" />
-              </View>
-              <Text
-                style={styles.quickNavCardTitle}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                maxFontSizeMultiplier={1.15}
-              >
-                Directory
+        {/* User Welcome Card */}
+        <View style={styles.userCard}>
+          <View style={styles.userCardHeader}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {profile?.full_name ? profile.full_name.charAt(0).toUpperCase() : 'M'}
               </Text>
-            </TouchableOpacity>
-
-            {/* Jobs & Opportunities */}
-            <TouchableOpacity
-              style={styles.quickNavCard}
-              onPress={() => router.push('/(tabs)/opportunities')}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.cardIconBox, { backgroundColor: '#ECFDF5' }]}>
-                <Briefcase size={18} color="#059669" />
-              </View>
-              <Text
-                style={styles.quickNavCardTitle}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                maxFontSizeMultiplier={1.15}
-              >
-                Opportunities
+            </View>
+            <View style={styles.userInfo}>
+              <Text style={styles.greeting}>Welcome back,</Text>
+              <Text style={styles.userName} numberOfLines={1}>
+                {profile?.full_name || user?.email?.split('@')[0] || 'Member'}
               </Text>
-            </TouchableOpacity>
-
-            {/* Chat & Groups */}
-            <TouchableOpacity
-              style={styles.quickNavCard}
-              onPress={() => router.push('/(tabs)/messages')}
-              activeOpacity={0.85}
-            >
-              <View style={[styles.cardIconBox, { backgroundColor: BrandColors.primarySoft }]}>
-                <MessageSquare size={18} color={BrandColors.primary} />
-              </View>
-              <Text
-                style={styles.quickNavCardTitle}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.8}
-                maxFontSizeMultiplier={1.15}
-              >
-                Messaging
-              </Text>
-            </TouchableOpacity>
+            </View>
           </View>
 
-          {/* Dedicated "Find People by Location" Feature Card */}
-          <TouchableOpacity
-            style={styles.districtFeatureCard}
-            onPress={() => router.push('/directory/district' as any)}
-            activeOpacity={0.88}
-          >
-            <View style={styles.districtIconBox}>
-              <MapPin size={22} color={BrandColors.primary} strokeWidth={2.2} />
+          {/* Badges Row */}
+          <View style={styles.badgesRow}>
+            {/* Role Badge */}
+            <View
+              style={[
+                styles.roleBadge,
+                profile?.role === 'admin'
+                  ? styles.roleBadgeAdmin
+                  : profile?.role === 'faculty'
+                  ? styles.roleBadgeFaculty
+                  : profile?.role === 'alumni'
+                  ? styles.roleBadgeAlumni
+                  : styles.roleBadgeStudent,
+              ]}
+            >
+              <Text style={styles.roleBadgeText}>{roleDisplay}</Text>
             </View>
-            <View style={styles.districtContent}>
-              <View style={styles.districtTitleRow}>
-                <Text style={styles.districtTitle}>Find People by Location</Text>
-                <View style={styles.districtNewBadge}>
-                  <Text style={styles.districtNewBadgeText}>NEW</Text>
-                </View>
+
+            {/* Verified Badge for verified alumni */}
+            {isVerifiedAlumni && (
+              <View style={styles.verifiedBadge}>
+                <ShieldCheck size={14} color="#FFFFFF" strokeWidth={2.5} />
+                <Text style={styles.verifiedBadgeText}>Verified Alumni</Text>
               </View>
-              <Text style={styles.districtSubtitle}>
-                Search students, alumni & faculty by district, state, or country
-              </Text>
+            )}
+
+            {/* Department Badge */}
+            {profile?.departments?.code && (
+              <View style={styles.departmentBadge}>
+                <Building2 size={13} color={BrandColors.primary} />
+                <Text style={styles.departmentBadgeText}>
+                  {profile.departments.code}
+                  {profile.batch_year ? ` '${String(profile.batch_year).slice(-2)}` : ''}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+
+      {/* Quick Navigation Cards (Explore Network) */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Explore Network</Text>
+        <View style={styles.quickNavRow}>
+          {/* Mentors & Directory */}
+          <TouchableOpacity
+            style={styles.quickNavCard}
+            onPress={() => router.push('/(tabs)/network')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.cardIconBox, { backgroundColor: '#EEF2FF' }]}>
+              <Users size={18} color="#4F46E5" />
             </View>
-            <ChevronRight size={18} color={BrandColors.primary} />
+            <Text
+              style={styles.quickNavCardTitle}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.15}
+            >
+              Directory
+            </Text>
+          </TouchableOpacity>
+
+          {/* Jobs & Opportunities */}
+          <TouchableOpacity
+            style={styles.quickNavCard}
+            onPress={() => router.push('/(tabs)/opportunities')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.cardIconBox, { backgroundColor: '#ECFDF5' }]}>
+              <Briefcase size={18} color="#059669" />
+            </View>
+            <Text
+              style={styles.quickNavCardTitle}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.15}
+            >
+              Opportunities
+            </Text>
+          </TouchableOpacity>
+
+          {/* Chat & Groups */}
+          <TouchableOpacity
+            style={styles.quickNavCard}
+            onPress={() => router.push('/(tabs)/messages')}
+            activeOpacity={0.85}
+          >
+            <View style={[styles.cardIconBox, { backgroundColor: BrandColors.primarySoft }]}>
+              <MessageSquare size={18} color={BrandColors.primary} />
+            </View>
+            <Text
+              style={styles.quickNavCardTitle}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.15}
+            >
+              Messaging
+            </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Institutional Feed Section */}
-        <View style={styles.feedSection}>
-          <View style={styles.feedHeaderRow}>
-            <Text style={styles.sectionTitle}>Institutional Feed & Events</Text>
+        {/* Dedicated "Find People by Location" Feature Card */}
+        <TouchableOpacity
+          style={styles.districtFeatureCard}
+          onPress={() => router.push('/directory/district' as any)}
+          activeOpacity={0.88}
+        >
+          <View style={styles.districtIconBox}>
+            <MapPin size={22} color={BrandColors.primary} strokeWidth={2.2} />
           </View>
+          <View style={styles.districtContent}>
+            <View style={styles.districtTitleRow}>
+              <Text style={styles.districtTitle}>Find People by Location</Text>
+              <View style={styles.districtNewBadge}>
+                <Text style={styles.districtNewBadgeText}>NEW</Text>
+              </View>
+            </View>
+            <Text style={styles.districtSubtitle}>
+              Search students, alumni & faculty by district, state, or country
+            </Text>
+          </View>
+          <ChevronRight size={18} color={BrandColors.primary} />
+        </TouchableOpacity>
+      </View>
 
-          {/* Filter Pills */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterPillsScroll}
-          >
-            {CATEGORIES.map((cat) => {
-              const isSelected = selectedCategory === cat.value;
-              return (
-                <TouchableOpacity
-                  key={cat.value}
+      {/* Institutional Feed Section Header & Filter Pills */}
+      <View style={styles.feedSection}>
+        <View style={styles.feedHeaderRow}>
+          <Text style={styles.sectionTitle}>Institutional Feed & Events</Text>
+        </View>
+
+        {/* Filter Pills */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterPillsScroll}
+        >
+          {CATEGORIES.map((cat) => {
+            const isSelected = selectedCategory === cat.value;
+            return (
+              <TouchableOpacity
+                key={cat.value}
+                style={[
+                  styles.filterPill,
+                  isSelected && styles.filterPillActive,
+                ]}
+                onPress={() => handleCategorySelect(cat.value)}
+              >
+                <Text
                   style={[
-                    styles.filterPill,
-                    isSelected && styles.filterPillActive,
+                    styles.filterPillText,
+                    isSelected && styles.filterPillTextActive,
                   ]}
-                  onPress={() => setSelectedCategory(cat.value)}
                 >
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      isSelected && styles.filterPillTextActive,
-                    ]}
-                  >
-                    {cat.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+                  {cat.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+    </>
+  );
 
-          {/* Posts List */}
-          {loading ? (
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <FlatList
+        data={posts}
+        renderItem={({ item }) => renderPostCard(item)}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={renderHeader}
+        ItemSeparatorComponent={() => <View style={{ height: Spacing.three }} />}
+        ListEmptyComponent={
+          loading ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color={BrandColors.primary} />
               <Text style={styles.loadingText}>Loading institutional feed...</Text>
             </View>
-          ) : filteredPosts.length === 0 ? (
+          ) : (
             <View style={styles.emptyFeedCard}>
               <Megaphone size={40} color={BrandColors.primarySoft} />
               <Text style={styles.emptyFeedTitle}>No Posts in this Category</Text>
@@ -744,13 +795,30 @@ export default function HomeScreen() {
                 Official announcements and campus events from MSGI faculty and administration will appear here.
               </Text>
             </View>
-          ) : (
-            <View style={styles.postsList}>
-              {filteredPosts.map(renderPostCard)}
+          )
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.footerLoader}>
+              <ActivityIndicator size="small" color={BrandColors.primary} />
             </View>
-          )}
-        </View>
-      </ScrollView>
+          ) : undefined
+        }
+        onEndReached={handleLoadMore}
+        onEndReachedThreshold={0.4}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, 24) },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[BrandColors.primary]}
+          />
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -1109,6 +1177,11 @@ const styles = StyleSheet.create({
     marginTop: 10,
     fontSize: 13,
     color: Colors.light.textSecondary,
+  },
+  footerLoader: {
+    paddingVertical: Spacing.four,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyFeedCard: {
     width: '100%',

@@ -395,6 +395,7 @@ export default function ChatRoomScreen() {
 
     return () => {
       clearInterval(pollInterval);
+      channelRef.current = null;
       supabase.removeChannel(channel);
     };
   }, [resolvedId, user, scrollToBottom]);
