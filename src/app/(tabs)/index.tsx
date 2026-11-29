@@ -596,7 +596,15 @@ export default function HomeScreen() {
               <View style={[styles.cardIconBox, { backgroundColor: '#EEF2FF' }]}>
                 <Users size={18} color="#4F46E5" />
               </View>
-              <Text style={styles.quickNavCardTitle}>Directory</Text>
+              <Text
+                style={styles.quickNavCardTitle}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.15}
+              >
+                Directory
+              </Text>
             </TouchableOpacity>
 
             {/* Jobs & Opportunities */}
@@ -608,7 +616,15 @@ export default function HomeScreen() {
               <View style={[styles.cardIconBox, { backgroundColor: '#ECFDF5' }]}>
                 <Briefcase size={18} color="#059669" />
               </View>
-              <Text style={styles.quickNavCardTitle}>Opportunities</Text>
+              <Text
+                style={styles.quickNavCardTitle}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.15}
+              >
+                Opportunities
+              </Text>
             </TouchableOpacity>
 
             {/* Chat & Groups */}
@@ -620,7 +636,15 @@ export default function HomeScreen() {
               <View style={[styles.cardIconBox, { backgroundColor: BrandColors.primarySoft }]}>
                 <MessageSquare size={18} color={BrandColors.primary} />
               </View>
-              <Text style={styles.quickNavCardTitle}>Messaging</Text>
+              <Text
+                style={styles.quickNavCardTitle}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.15}
+              >
+                Messaging
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -692,7 +716,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.background,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: 16,
     paddingTop: Spacing.three,
     paddingBottom: Spacing.six,
     maxWidth: 720,
@@ -704,12 +728,13 @@ const styles = StyleSheet.create({
   },
   headerTop: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: Spacing.three,
   },
   brandRow: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -717,6 +742,7 @@ const styles = StyleSheet.create({
   },
   brandTextContainer: {
     flex: 1,
+    minWidth: 0,
   },
   brandBadge: {
     width: 38,
@@ -867,30 +893,38 @@ const styles = StyleSheet.create({
   },
   quickNavRow: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    gap: 10,
+    width: '100%',
   },
   quickNavCard: {
     flex: 1,
-    flexDirection: 'row',
+    minWidth: 0,
+    flexDirection: 'column',
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 6,
     backgroundColor: '#FFFFFF',
     borderRadius: BorderRadius.lg,
-    padding: Spacing.two,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    gap: 8,
   },
   quickNavCardTitle: {
     fontSize: 12,
     fontWeight: '700',
     color: Colors.light.text,
+    textAlign: 'center',
+    width: '100%',
   },
   cardIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 8,
   },
   feedSection: {
     marginTop: Spacing.two,
@@ -937,9 +971,11 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   emptyFeedCard: {
+    width: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: BorderRadius.xl,
-    padding: Spacing.six,
+    paddingVertical: Spacing.six,
+    paddingHorizontal: 20,
     borderWidth: 1,
     borderColor: Colors.light.border,
     alignItems: 'center',
@@ -950,6 +986,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: Colors.light.text,
+    textAlign: 'center',
+    width: '100%',
     marginTop: 10,
     marginBottom: 4,
   },
@@ -957,8 +995,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Colors.light.textSecondary,
     textAlign: 'center',
+    width: '100%',
     lineHeight: 18,
-    maxWidth: 280,
+    maxWidth: 300,
   },
   postsList: {
     gap: Spacing.three,
