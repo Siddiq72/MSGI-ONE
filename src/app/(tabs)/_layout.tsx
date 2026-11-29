@@ -1,6 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Platform } from 'react-native';
+import { Platform, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Home,
   Users,
@@ -11,6 +12,9 @@ import {
 import { BrandColors, Colors } from '@/constants/theme';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 12);
+
   return (
     <Tabs
       screenOptions={{
@@ -21,14 +25,17 @@ export default function TabsLayout() {
           backgroundColor: '#FFFFFF',
           borderTopColor: Colors.light.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 88 : 68,
-          paddingBottom: Platform.OS === 'ios' ? 28 : 10,
+          height: 60 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 8,
           elevation: 8,
           shadowColor: '#000',
           shadowOffset: { width: 0, height: -2 },
           shadowOpacity: 0.05,
           shadowRadius: 8,
+        },
+        tabBarItemStyle: {
+          paddingHorizontal: 2,
         },
         tabBarLabelStyle: {
           fontSize: 11,
@@ -59,6 +66,22 @@ export default function TabsLayout() {
         name="opportunities"
         options={{
           title: 'Opportunities',
+          tabBarLabel: ({ color }) => (
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+              style={{
+                color,
+                fontSize: 11,
+                fontWeight: '600',
+                marginTop: 2,
+                textAlign: 'center',
+              }}
+            >
+              Opportunities
+            </Text>
+          ),
           tabBarIcon: ({ color, size }) => (
             <Briefcase size={size || 22} color={color} strokeWidth={2} />
           ),
