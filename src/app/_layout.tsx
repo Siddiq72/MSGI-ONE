@@ -107,7 +107,7 @@ function RootLayoutNav() {
   useEffect(() => {
     if (loading) return;
 
-    // 1. Not logged in -> route to (auth)/welcome (allowing welcome -> login / register)
+    // 1. Not logged in -> route to (auth)/welcome (allowing welcome -> signup / verify-otp / login)
     if (!session) {
       if (!inAuthGroup || onVerificationPending) {
         router.replace('/(auth)/welcome');

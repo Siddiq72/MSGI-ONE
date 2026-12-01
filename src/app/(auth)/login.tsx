@@ -1,29 +1,29 @@
-import React, { useState } from 'react';
+import { BorderRadius, BrandColors, Colors, Spacing } from '@/constants/theme';
+import { supabase } from '@/lib/supabase';
+import { Link } from 'expo-router';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
+  ArrowRight,
+  Eye,
+  EyeOff,
+  GraduationCap,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react-native';
+import { useState } from 'react';
+import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { Link } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  GraduationCap,
-  Mail,
-  Lock,
-  ArrowRight,
-  Eye,
-  EyeOff,
-  ShieldCheck,
-} from 'lucide-react-native';
-import { supabase } from '@/lib/supabase';
-import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
@@ -158,7 +158,7 @@ export default function LoginScreen() {
             {/* Register Link */}
             <View style={styles.footerRow}>
               <Text style={styles.footerText}>New to MSGI One?</Text>
-              <Link href="/(auth)/register" asChild>
+              <Link href="/(auth)/signup" asChild>
                 <TouchableOpacity>
                   <Text style={styles.footerLink}>Create an Account</Text>
                 </TouchableOpacity>
