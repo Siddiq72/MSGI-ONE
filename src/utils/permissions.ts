@@ -1,19 +1,66 @@
+import { Alert } from 'react-native';
+
 /**
  * Global Role-Based Access Control (RBAC) permissions and role formatters for MSGI One.
  */
 
+export function isVerifiedAccount(
+  profile: { role?: string | null; verification_status?: string | null } | null | undefined
+): boolean {
+  if (!profile) return false;
+  const role = profile.role?.trim().toLowerCase();
+  const status = profile.verification_status?.trim().toLowerCase();
+  if (role === 'admin') {
+    return status !== 'pending' && status !== 'rejected';
+  }
+  return status === 'verified';
+}
+
+export function canPerformInteractiveActions(
+  profile: { role?: string | null; verification_status?: string | null } | null | undefined
+): boolean {
+  return isVerifiedAccount(profile);
+}
+
 export function canCreateOpportunities(
-  profile: { role?: string | null } | null | undefined
+  profile: { role?: string | null; verification_status?: string | null } | null | undefined
 ): boolean {
   const role = profile?.role?.trim().toLowerCase();
-  return role === 'faculty' || role === 'admin';
+  return (role === 'faculty' || role === 'admin') && isVerifiedAccount(profile);
 }
 
 export function canPublishFeedPosts(
-  profile: { role?: string | null } | null | undefined
+  profile: { role?: string | null; verification_status?: string | null } | null | undefined
 ): boolean {
   const role = profile?.role?.trim().toLowerCase();
-  return role === 'faculty' || role === 'admin';
+  return (role === 'faculty' || role === 'admin') && isVerifiedAccount(profile);
+}
+
+export function canManageVerifications(
+  profile: { role?: string | null; verification_status?: string | null } | null | undefined
+): boolean {
+  const role = profile?.role?.trim().toLowerCase();
+  const status = profile?.verification_status?.trim().toLowerCase();
+  if (role === 'admin') {
+    return status === 'verified' || status === 'not_required' || status === 'approved';
+  }
+  if (role === 'faculty') {
+    return status === 'verified';
+  }
+  return false;
+}
+
+export function promptPendingVerification(onGoToProfile?: () => void): void {
+  Alert.alert(
+    'View-Only Mode',
+    'Your account is awaiting Admin verification. Upload your Degree Certificate on your Profile to unlock Connect, Messaging, and Posting.',
+    onGoToProfile
+      ? [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Go to Profile', onPress: onGoToProfile },
+        ]
+      : [{ text: 'OK' }]
+  );
 }
 
 export function formatPosterRoleLabel(

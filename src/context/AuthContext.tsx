@@ -47,14 +47,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           department_id,
           batch_year,
           current_year,
+          joining_year,
+          graduation_year,
+          enrollment_number,
+          degree_program,
           avatar_url,
           bio,
+          profession,
           company,
           designation,
+          industry_domain,
+          is_entrepreneur,
+          startup_name,
+          higher_studies,
+          open_to_mentorship,
+          address,
+          current_address,
+          hostel,
+          district,
+          state,
           city,
           country,
           skills,
           interests,
+          verified_by,
+          verified_at,
+          college_email,
+          degree_certificate_url,
+          degree_certificate_type,
           created_at,
           updated_at,
           departments (
@@ -77,12 +97,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!user) return;
-    const freshProfile = await fetchProfile(user.id);
+    const targetUserId = user?.id ?? (await supabase.auth.getUser()).data.user?.id;
+    if (!targetUserId) return;
+    const freshProfile = await fetchProfile(targetUserId);
     if (freshProfile) {
       setProfile(freshProfile);
     }
-  }, [user, fetchProfile]);
+  }, [user?.id, fetchProfile]);
 
   useEffect(() => {
     let mounted = true;

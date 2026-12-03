@@ -142,7 +142,7 @@ export default function SignUpScreen() {
         await refreshProfile().catch(() => {});
       }
 
-      router.replace('/(tabs)');
+      router.replace('/(auth)/role-details');
     } catch (err: any) {
       setErrorMessage(err?.message || 'An unexpected error occurred during sign up.');
     } finally {

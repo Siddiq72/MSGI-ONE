@@ -95,44 +95,58 @@ function AnimatedSplashOverlay({ isReady, onAnimationComplete }: AnimatedSplashO
 }
 
 function RootLayoutNav() {
-  const { session, profile, loading } = useAuth();
+  const { session, user, profile, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const [showSplash, setShowSplash] = useState(true);
 
   const segs = segments as unknown as string[];
   const inAuthGroup = segs[0] === '(auth)';
+  const onRoleDetails = inAuthGroup && segs[1] === 'role-details';
   const onVerificationPending = inAuthGroup && segs[1] === 'verification-pending';
 
   useEffect(() => {
     if (loading) return;
 
-    // 1. Not logged in -> route to (auth)/welcome (allowing welcome -> signup / verify-otp / login)
+    // 1. Not logged in -> route to (auth)/welcome (allowing welcome -> signup / login)
     if (!session) {
-      if (!inAuthGroup || onVerificationPending) {
+      if (!inAuthGroup || onVerificationPending || onRoleDetails) {
         router.replace('/(auth)/welcome');
       }
       return;
     }
 
-    // 2. Logged in as alumni with verification_status pending or rejected
-    const isAlumni = profile?.role === 'alumni';
-    const isPendingOrRejected =
-      profile?.verification_status === 'pending' ||
-      profile?.verification_status === 'rejected';
+    // 2. Newly registered or incomplete profile -> route to (auth)/role-details
+    const isAdmin = profile?.role === 'admin';
+    const hasCompletedAddress = Boolean(
+      profile?.address?.trim() ||
+        profile?.current_address?.trim() ||
+        (typeof user?.user_metadata?.current_address === 'string' &&
+          user.user_metadata.current_address.trim())
+    );
+    const needsRoleDetails = !isAdmin && (!profile?.role || !hasCompletedAddress);
 
-    if (isAlumni && isPendingOrRejected) {
-      if (!onVerificationPending) {
-        router.replace('/(auth)/verification-pending');
+    if (needsRoleDetails) {
+      if (!onRoleDetails) {
+        router.replace('/(auth)/role-details');
       }
       return;
     }
 
-    // 3. Logged in as student, admin, faculty, or verified alumni -> route to tabs
+    // 3. Completed role-details -> route straight to tabs
     if (inAuthGroup) {
       router.replace('/(tabs)');
     }
-  }, [session, profile, loading, inAuthGroup, onVerificationPending, router]);
+  }, [
+    session,
+    user,
+    profile,
+    loading,
+    inAuthGroup,
+    onRoleDetails,
+    onVerificationPending,
+    router,
+  ]);
 
   return (
     <View style={styles.rootContainer}>

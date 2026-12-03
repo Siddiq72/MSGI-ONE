@@ -89,6 +89,54 @@ export interface ParsedLocation {
   country: string;
 }
 
+const STREET_FRAGMENT_REGEX =
+  /\b(street|st\.?|road|rd\.?|avenue|ave\.?|lane|ln\.?|cross|main|nagar|colony|block|sector|floor|flat|apt|apartment|door|plot|house|no\.?)\b/i;
+
+const PRESERVED_ACRONYMS: Record<string, string> = {
+  usa: 'USA',
+  uae: 'UAE',
+  uk: 'UK',
+};
+
+/**
+ * Trims whitespace, collapses multiple spaces, applies Title Case, preserves
+ * common country acronyms (USA, UAE, UK), and returns null when empty.
+ */
+export function normalizeLocationField(value?: string | null): string | null {
+  if (!value) return null;
+  const collapsed = value.trim().replace(/\s+/g, ' ');
+  if (!collapsed) return null;
+
+  return collapsed
+    .split(' ')
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (PRESERVED_ACRONYMS[lower]) {
+        return PRESERVED_ACRONYMS[lower];
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(' ');
+}
+
+/**
+ * Returns true when a location string looks like a clean district, state, or
+ * country name rather than a raw street address fragment.
+ */
+export function isValidLocationChipValue(value?: string | null): boolean {
+  const normalized = normalizeLocationField(value);
+  if (!normalized || normalized.length < 2 || normalized.length > 40) {
+    return false;
+  }
+  if (/\d/.test(normalized)) {
+    return false;
+  }
+  if (STREET_FRAGMENT_REGEX.test(normalized)) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Parses a free-text or comma-separated address into structured location fields.
  * Example inputs:
@@ -163,25 +211,36 @@ export function parseAddressLocation(rawAddress: string | null | undefined): Par
     if (parts.length >= 2) {
       // Typically: [Street/Area, District/City, State, Country]
       const candidate = parts[parts.length - 2].replace(/\d+/g, '').trim();
-      if (candidate.length > 2 && candidate.toLowerCase() !== detectedState.toLowerCase()) {
+      if (
+        candidate.length > 2 &&
+        candidate.toLowerCase() !== detectedState.toLowerCase() &&
+        !STREET_FRAGMENT_REGEX.test(candidate)
+      ) {
         detectedDistrict = candidate;
       } else if (parts.length >= 3) {
-        detectedDistrict = parts[parts.length - 3].replace(/\d+/g, '').trim();
+        const fallbackCandidate = parts[parts.length - 3].replace(/\d+/g, '').trim();
+        if (fallbackCandidate.length > 2 && !STREET_FRAGMENT_REGEX.test(fallbackCandidate)) {
+          detectedDistrict = fallbackCandidate;
+        }
       }
     }
 
     if (!detectedDistrict && parts.length === 1) {
       const candidate = parts[0].replace(/\d+/g, '').trim();
-      if (candidate.length > 2 && candidate.toLowerCase() !== detectedState.toLowerCase()) {
+      if (
+        candidate.length > 2 &&
+        candidate.toLowerCase() !== detectedState.toLowerCase() &&
+        !STREET_FRAGMENT_REGEX.test(candidate)
+      ) {
         detectedDistrict = candidate;
       }
     }
   }
 
   return {
-    district: detectedDistrict,
-    state: detectedState,
-    country: detectedCountry,
+    district: normalizeLocationField(detectedDistrict) ?? '',
+    state: normalizeLocationField(detectedState) ?? '',
+    country: normalizeLocationField(detectedCountry) ?? '',
   };
 }
 
@@ -189,13 +248,7 @@ export function parseAddressLocation(rawAddress: string | null | undefined): Par
  * Convert string to clean Title Case for UI display (e.g., "chennai" -> "Chennai", "tamil nadu" -> "Tamil Nadu")
  */
 export function toTitleCase(str: string | null | undefined): string {
-  if (!str) return '';
-  return str
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+  return normalizeLocationField(str) ?? '';
 }
 
 /**

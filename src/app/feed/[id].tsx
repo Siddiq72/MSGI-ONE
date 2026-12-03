@@ -39,7 +39,11 @@ import {
   EventRsvpStatus,
 } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
-import { formatPosterRoleLabel } from '@/utils/permissions';
+import {
+  canPerformInteractiveActions,
+  formatPosterRoleLabel,
+  promptPendingVerification,
+} from '@/utils/permissions';
 import { getOrCreateDirectConversation } from '@/lib/chat';
 
 export default function FeedPostDetailScreen() {
@@ -47,6 +51,7 @@ export default function FeedPostDetailScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
   const insets = useSafeAreaInsets();
+  const isInteractive = canPerformInteractiveActions(profile);
 
   const [post, setPost] = useState<InstitutionalPost | null>(null);
   const [comments, setComments] = useState<PostComment[]>([]);
@@ -166,6 +171,10 @@ export default function FeedPostDetailScreen() {
   // Toggle reaction
   const handleToggleReaction = async () => {
     if (!user || !post) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     const nextReacted = !post.has_reacted;
     const nextCount = nextReacted
       ? (post.reactions_count || 0) + 1
@@ -199,6 +208,10 @@ export default function FeedPostDetailScreen() {
   // Toggle RSVP
   const handleToggleRsvp = async (newStatus: EventRsvpStatus) => {
     if (!user || !post) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     const currentRsvp = post.user_rsvp;
     const isRemoving = currentRsvp === newStatus;
 
@@ -255,6 +268,10 @@ export default function FeedPostDetailScreen() {
 
   // Send comment
   const handleSendComment = async () => {
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     if (!commentInput.trim() || !user || !id) return;
     try {
       setPostingComment(true);
@@ -340,6 +357,10 @@ export default function FeedPostDetailScreen() {
   // Message Author directly
   const handleStartDirectChat = async (targetUserId: string, targetName: string) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     try {
       const convId = await getOrCreateDirectConversation(targetUserId);
       router.push({
@@ -645,28 +666,49 @@ export default function FeedPostDetailScreen() {
             { paddingBottom: Math.max(insets.bottom, 16) + 4 },
           ]}
         >
-          <TextInput
-            style={styles.commentTextInput}
-            placeholder="Write a comment or question..."
-            placeholderTextColor={Colors.light.textSecondary}
-            value={commentInput}
-            onChangeText={setCommentInput}
-            multiline
-          />
-          <TouchableOpacity
-            style={[
-              styles.sendButton,
-              (!commentInput.trim() || postingComment) && styles.sendButtonDisabled,
-            ]}
-            onPress={handleSendComment}
-            disabled={!commentInput.trim() || postingComment}
-          >
-            {postingComment ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Send size={18} color="#FFFFFF" />
-            )}
-          </TouchableOpacity>
+          {isInteractive ? (
+            <>
+              <TextInput
+                style={styles.commentTextInput}
+                placeholder="Write a comment or question..."
+                placeholderTextColor={Colors.light.textSecondary}
+                value={commentInput}
+                onChangeText={setCommentInput}
+                multiline
+              />
+              <TouchableOpacity
+                style={[
+                  styles.sendButton,
+                  (!commentInput.trim() || postingComment) && styles.sendButtonDisabled,
+                ]}
+                onPress={handleSendComment}
+                disabled={!commentInput.trim() || postingComment}
+              >
+                {postingComment ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Send size={18} color="#FFFFFF" />
+                )}
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              onPress={() => router.push('/(tabs)/profile')}
+              style={{
+                flex: 1,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderRadius: BorderRadius.md,
+                backgroundColor: '#FEF3C7',
+                borderWidth: 1,
+                borderColor: '#FDE68A',
+              }}
+            >
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#92400E', textAlign: 'center' }}>
+                View-Only Mode: Comments & messaging are locked until verified. Tap to upload your Degree Certificate on Profile.
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>

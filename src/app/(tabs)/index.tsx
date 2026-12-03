@@ -42,7 +42,12 @@ import {
   EventRsvpStatus,
 } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
-import { canPublishFeedPosts, formatPosterRoleLabel } from '@/utils/permissions';
+import {
+  canPublishFeedPosts,
+  canPerformInteractiveActions,
+  formatPosterRoleLabel,
+  promptPendingVerification,
+} from '@/utils/permissions';
 
 type CategoryFilter = 'all' | InstitutionalPostType;
 
@@ -70,6 +75,7 @@ export default function HomeScreen() {
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
 
   const canPublish = canPublishFeedPosts(profile);
+  const isInteractive = canPerformInteractiveActions(profile);
 
   const fetchFeedPosts = useCallback(
     async (
@@ -243,6 +249,10 @@ export default function HomeScreen() {
   // Toggle Like / Reaction
   const handleToggleReaction = async (postId: string) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     const post = posts.find((p) => p.id === postId);
     if (!post) return;
 
@@ -282,6 +292,10 @@ export default function HomeScreen() {
   // Toggle Event RSVP
   const handleToggleRsvp = async (postId: string, newStatus: EventRsvpStatus) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     const post = posts.find((p) => p.id === postId);
     if (!post) return;
 
@@ -644,6 +658,21 @@ export default function HomeScreen() {
           </View>
         </View>
       </View>
+
+      {/* Pending Verification Banner */}
+      {profile?.verification_status === 'pending' && (
+        <View style={styles.pendingBanner}>
+          <Clock size={19} color="#B45309" style={styles.pendingBannerIcon} />
+          <View style={styles.pendingBannerContent}>
+            <Text style={styles.pendingBannerTitle}>Pending Verification</Text>
+            <Text style={styles.pendingBannerSubtitle}>
+              {profile?.role === 'faculty'
+                ? 'Your Faculty account is awaiting approval from an MSGI Institutional Admin.'
+                : 'Your account is awaiting approval from MSGI Faculty or Institutional Admin.'}
+            </Text>
+          </View>
+        </View>
+      )}
 
       {/* Quick Navigation Cards (Explore Network) */}
       <View style={styles.section}>
@@ -1032,6 +1061,34 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: BrandColors.primary,
+  },
+  pendingBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.three,
+    marginBottom: Spacing.three,
+  },
+  pendingBannerIcon: {
+    marginTop: 2,
+  },
+  pendingBannerContent: {
+    flex: 1,
+  },
+  pendingBannerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  pendingBannerSubtitle: {
+    fontSize: 12.5,
+    color: '#92400E',
+    marginTop: 2,
+    lineHeight: 18,
   },
   section: {
     marginBottom: Spacing.four,

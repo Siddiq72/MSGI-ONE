@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter } from 'expo-router';
 import {
   ArrowLeft,
+  ArrowUpDown,
   Search,
   MapPin,
   Building2,
@@ -24,13 +25,23 @@ import {
   X,
 } from 'lucide-react-native';
 import { supabase } from '@/lib/supabase';
-import { Profile, UserRole } from '@/types/database';
+import { Profile } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
-import { formatLocationString, toTitleCase } from '@/utils/locationParser';
+import {
+  DIRECTORY_SORT_OPTIONS,
+  DirectorySortOption,
+  getGraduationYear,
+  sortDirectoryProfiles,
+} from '@/constants/alumniDirectory';
+import {
+  formatLocationString,
+  isValidLocationChipValue,
+  normalizeLocationField,
+} from '@/utils/locationParser';
 import { formatPosterRoleLabel } from '@/utils/permissions';
 
 export type LocationScope = 'all' | 'district' | 'state' | 'country';
-type RoleFilter = 'all' | UserRole;
+type RoleFilter = 'all' | 'student' | 'alumni';
 
 const SCOPE_OPTIONS: { label: string; value: LocationScope }[] = [
   { label: 'All Locations', value: 'all' },
@@ -43,8 +54,6 @@ const ROLE_FILTERS: { label: string; value: RoleFilter }[] = [
   { label: 'All Roles', value: 'all' },
   { label: 'Students', value: 'student' },
   { label: 'Alumni', value: 'alumni' },
-  { label: 'Faculty', value: 'faculty' },
-  { label: 'Admin', value: 'admin' },
 ];
 
 const PAGE_SIZE = 25;
@@ -57,6 +66,7 @@ export default function LocationDirectoryScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState<RoleFilter>('all');
   const [selectedChip, setSelectedChip] = useState<string>('');
+  const [sortBy, setSortBy] = useState<DirectorySortOption>('name_asc');
 
   // Dynamic quick-tap chips by scope
   const [quickChips, setQuickChips] = useState<string[]>([]);
@@ -85,62 +95,79 @@ export default function LocationDirectoryScreen() {
     }
   })();
 
-  // Fetch quick chips based on active scope
+  // Fetch quick chips based on active scope (verified students & alumni only)
   const fetchQuickChips = useCallback(async (currentScope: LocationScope) => {
+    const addNormalizedChips = (
+      chipMap: Map<string, string>,
+      values: (string | null | undefined)[]
+    ) => {
+      values.forEach((raw) => {
+        if (!isValidLocationChipValue(raw)) return;
+        const normalized = normalizeLocationField(raw);
+        if (!normalized) return;
+        const key = normalized.toLowerCase();
+        if (!chipMap.has(key)) {
+          chipMap.set(key, normalized);
+        }
+      });
+    };
+
     try {
+      const chipMap = new Map<string, string>();
+
       if (currentScope === 'state') {
         const { data } = await supabase
           .from('profiles')
           .select('state')
+          .in('role', ['student', 'alumni'])
+          .eq('verification_status', 'verified')
           .not('state', 'is', null)
           .limit(80);
 
-        const set = new Set<string>();
-        if (data) {
-          data.forEach((r) => {
-            if (r.state && r.state.trim()) set.add(toTitleCase(r.state.trim()));
-          });
-        }
-        ['Tamil Nadu', 'Karnataka', 'Kerala', 'Andhra Pradesh'].forEach((s) => set.add(s));
-        setQuickChips(Array.from(set).slice(0, 10));
+        addNormalizedChips(
+          chipMap,
+          (data || []).map((r) => r.state)
+        );
+        addNormalizedChips(chipMap, ['Tamil Nadu', 'Karnataka', 'Kerala', 'Andhra Pradesh']);
+        setQuickChips(Array.from(chipMap.values()).slice(0, 10));
       } else if (currentScope === 'country') {
         const { data } = await supabase
           .from('profiles')
           .select('country')
+          .in('role', ['student', 'alumni'])
+          .eq('verification_status', 'verified')
           .not('country', 'is', null)
           .limit(80);
 
-        const set = new Set<string>();
-        if (data) {
-          data.forEach((r) => {
-            if (r.country && r.country.trim()) set.add(toTitleCase(r.country.trim()));
-          });
-        }
-        ['India', 'United States', 'United Arab Emirates', 'Singapore'].forEach((c) => set.add(c));
-        setQuickChips(Array.from(set).slice(0, 10));
+        addNormalizedChips(
+          chipMap,
+          (data || []).map((r) => r.country)
+        );
+        addNormalizedChips(chipMap, ['India', 'USA', 'UAE', 'Singapore']);
+        setQuickChips(Array.from(chipMap.values()).slice(0, 10));
       } else {
         // District / All Scope
         const { data } = await supabase
           .from('profiles')
           .select('district')
+          .in('role', ['student', 'alumni'])
+          .eq('verification_status', 'verified')
           .not('district', 'is', null)
           .limit(80);
 
-        const set = new Set<string>();
-        if (data) {
-          data.forEach((r) => {
-            if (r.district && r.district.trim()) set.add(toTitleCase(r.district.trim()));
-          });
-        }
-        ['Chennai', 'Coimbatore', 'Madurai', 'Tiruchirappalli', 'Salem'].forEach((d) => set.add(d));
-        setQuickChips(Array.from(set).slice(0, 10));
+        addNormalizedChips(
+          chipMap,
+          (data || []).map((r) => r.district)
+        );
+        addNormalizedChips(chipMap, ['Chennai', 'Coimbatore', 'Madurai', 'Tiruchirappalli', 'Salem']);
+        setQuickChips(Array.from(chipMap.values()).slice(0, 10));
       }
     } catch {
       setQuickChips(['Chennai', 'Coimbatore', 'Madurai', 'Tiruchirappalli', 'Salem']);
     }
   }, []);
 
-  // Fetch profiles with pagination and scope matching
+  // Fetch profiles with pagination and scope matching (verified students & alumni only)
   const fetchProfiles = useCallback(
     async (pageIndex: number, isRefresh = false) => {
       try {
@@ -151,7 +178,7 @@ export default function LocationDirectoryScreen() {
         }
 
         const rawTarget = selectedChip || searchQuery.trim();
-        const q = rawTarget.toLowerCase();
+        const q = rawTarget.replace(/\s+/g, ' ').trim().toLowerCase();
 
         let query = supabase
           .from('profiles')
@@ -163,11 +190,20 @@ export default function LocationDirectoryScreen() {
             verification_status,
             department_id,
             batch_year,
+            graduation_year,
             current_year,
             avatar_url,
             bio,
+            profession,
             company,
             designation,
+            industry_domain,
+            is_entrepreneur,
+            startup_name,
+            higher_studies,
+            open_to_mentorship,
+            skills,
+            current_address,
             address,
             district,
             state,
@@ -179,27 +215,32 @@ export default function LocationDirectoryScreen() {
           `,
             { count: 'exact' }
           )
+          .eq('verification_status', 'verified')
           .order('full_name', { ascending: true });
+
+        // Restrict strictly to verified students and alumni
+        if (selectedRole === 'student' || selectedRole === 'alumni') {
+          query = query.eq('role', selectedRole);
+        } else {
+          query = query.in('role', ['student', 'alumni']);
+        }
 
         // Apply Scope-based Location Query
         if (q) {
-          if (scope === 'district') {
-            query = query.ilike('district', `%${q}%`);
-          } else if (scope === 'state') {
-            query = query.ilike('state', `%${q}%`);
-          } else if (scope === 'country') {
-            query = query.ilike('country', `%${q}%`);
-          } else {
-            // 'all' scope: search across district, state, country, and address simultaneously
-            query = query.or(
-              `district.ilike.%${q}%,state.ilike.%${q}%,country.ilike.%${q}%,address.ilike.%${q}%`
-            );
+          const sanitized = q.replace(/[%_,]/g, '');
+          if (sanitized) {
+            if (scope === 'district') {
+              query = query.ilike('district', `%${sanitized}%`);
+            } else if (scope === 'state') {
+              query = query.ilike('state', `%${sanitized}%`);
+            } else if (scope === 'country') {
+              query = query.ilike('country', `%${sanitized}%`);
+            } else {
+              query = query.or(
+                `district.ilike.%${sanitized}%,state.ilike.%${sanitized}%,country.ilike.%${sanitized}%`
+              );
+            }
           }
-        }
-
-        // Apply Role Filter
-        if (selectedRole !== 'all') {
-          query = query.eq('role', selectedRole);
         }
 
         // Apply Pagination
@@ -273,6 +314,20 @@ export default function LocationDirectoryScreen() {
     setSelectedChip('');
   };
 
+  const handleCycleSort = () => {
+    const idx = DIRECTORY_SORT_OPTIONS.findIndex((o) => o.value === sortBy);
+    const next = DIRECTORY_SORT_OPTIONS[(idx + 1) % DIRECTORY_SORT_OPTIONS.length];
+    setSortBy(next.value);
+  };
+
+  const sortedProfiles = useMemo(
+    () => sortDirectoryProfiles(profiles, sortBy),
+    [profiles, sortBy]
+  );
+
+  const activeSortShortLabel =
+    DIRECTORY_SORT_OPTIONS.find((o) => o.value === sortBy)?.shortLabel || 'Name A–Z';
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
@@ -301,6 +356,7 @@ export default function LocationDirectoryScreen() {
           <FlatList
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             data={SCOPE_OPTIONS}
             keyExtractor={(item) => item.value}
             contentContainerStyle={styles.scopeList}
@@ -354,6 +410,7 @@ export default function LocationDirectoryScreen() {
             <FlatList
               horizontal
               showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
               data={quickChips}
               keyExtractor={(item) => item}
               contentContainerStyle={styles.chipsList}
@@ -382,14 +439,25 @@ export default function LocationDirectoryScreen() {
           </View>
         )}
 
-        {/* Role Filters Row */}
+        {/* Role Filters + Sort Row */}
         <View style={styles.roleFiltersContainer}>
           <FlatList
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             data={ROLE_FILTERS}
             keyExtractor={(item) => item.value}
             contentContainerStyle={styles.roleFiltersList}
+            ListFooterComponent={
+              <TouchableOpacity
+                style={styles.sortPill}
+                onPress={handleCycleSort}
+                activeOpacity={0.8}
+              >
+                <ArrowUpDown size={12} color={BrandColors.primary} />
+                <Text style={styles.sortPillText}>{activeSortShortLabel}</Text>
+              </TouchableOpacity>
+            }
             renderItem={({ item }) => {
               const isSelected = selectedRole === item.value;
               return (
@@ -422,13 +490,15 @@ export default function LocationDirectoryScreen() {
             <Text style={styles.emptySubtitle}>
               {selectedChip || searchQuery.trim()
                 ? `No MSGI members found matching "${selectedChip || searchQuery}". Try another district, state, or country.`
-                : 'Enter a district, state, or country above to discover local students, faculty, and alumni.'}
+                : 'Enter a district, state, or country above to discover verified students and alumni.'}
             </Text>
           </View>
         ) : (
           <FlatList
-            data={profiles}
+            data={sortedProfiles}
             keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="none"
             contentContainerStyle={[
               styles.listContent,
               { paddingBottom: Math.max(insets.bottom, 24) + Spacing.four },
@@ -456,6 +526,7 @@ export default function LocationDirectoryScreen() {
               const roleLabel = formatPosterRoleLabel(item);
               const deptCode = item.departments?.code;
               const formattedLocation = formatLocationString(item);
+              const gradYear = getGraduationYear(item);
 
               return (
                 <TouchableOpacity
@@ -490,15 +561,26 @@ export default function LocationDirectoryScreen() {
                           <Text style={styles.deptBadgeText}>{deptCode}</Text>
                         </View>
                       )}
-                      {item.batch_year && (
+                      {gradYear && (
                         <View style={styles.deptBadge}>
                           <Calendar size={11} color={BrandColors.primary} />
                           <Text style={styles.deptBadgeText}>
-                            '{String(item.batch_year).slice(-2)}
+                            '{String(gradYear).slice(-2)}
                           </Text>
                         </View>
                       )}
+                      {item.industry_domain && (
+                        <View style={styles.deptBadge}>
+                          <Text style={styles.deptBadgeText}>{item.industry_domain}</Text>
+                        </View>
+                      )}
                     </View>
+
+                    {(item.profession || item.company) && (
+                      <Text style={styles.locationText} numberOfLines={1}>
+                        {[item.profession, item.company].filter(Boolean).join(' • ')}
+                      </Text>
+                    )}
 
                     {/* Location Badge in Title Case */}
                     <View style={styles.locationRow}>
@@ -805,5 +887,21 @@ const styles = StyleSheet.create({
   footerLoader: {
     paddingVertical: Spacing.three,
     alignItems: 'center',
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    backgroundColor: BrandColors.primarySoft,
+    borderWidth: 1,
+    borderColor: '#E9C4D7',
+  },
+  sortPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: BrandColors.primary,
   },
 });

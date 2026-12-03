@@ -1,125 +1,105 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
-  TextInput,
+  Image,
+  ScrollView,
   TouchableOpacity,
   StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Link, useRouter } from 'expo-router';
-import { SendHorizontal } from 'lucide-react-native';
-import { InstitutionalAuthHeader } from '@/components/auth/InstitutionalAuthHeader';
-import { isValidEmail } from '@/utils/validation';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 
 export default function WelcomeScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  const [email, setEmail] = useState('');
-  const [emailFocused, setEmailFocused] = useState(false);
-  const [emailError, setEmailError] = useState<string | null>(null);
-
-  const handleEmailContinue = () => {
-    const trimmedEmail = email.trim().toLowerCase();
-
-    if (!trimmedEmail) {
-      setEmailError('Please enter your email address.');
-      return;
-    }
-
-    if (!isValidEmail(trimmedEmail)) {
-      setEmailError('Please enter a valid email address.');
-      return;
-    }
-
-    setEmailError(null);
-    router.push({
-      pathname: '/(auth)/signup',
-      params: { email: trimmedEmail },
-    });
-  };
-
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.keyboardView}
+    <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 24, 32) },
+        ]}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-        >
-          <View style={styles.innerContainer}>
-            {/* Top Institutional Header */}
-            <InstitutionalAuthHeader logoSize={145} titleFontSize={19} />
+        {/* SECTION 1 — Institutional Crest & Welcome Hero (Top, Centered) */}
+        <View style={styles.heroSection}>
+          {/* Centered MSGI Emblem */}
+          <Image
+            source={require('../../../assets/msgi-logo.jpg')}
+            style={styles.emblem}
+            resizeMode="contain"
+          />
 
-            {/* Heading */}
-            <Text style={styles.heading}>
-              Enter your email to get started
-            </Text>
+          {/* Institutional Title & Subtitles */}
+          <Text style={styles.institutionTitle}>
+            Meenakshi Sundararajan Group of Institutions
+          </Text>
+          <Text style={styles.institutionSubtitle1}>
+            Managed by IIET Society | Kodambakkam, Chennai
+          </Text>
+          <Text style={styles.institutionSubtitle2}>
+            75+ Years of Educational Excellence • Official Alumni Network
+          </Text>
 
-            {/* Inline Email Input + Send Arrow */}
-            <View
-              style={[
-                styles.emailRow,
-                emailFocused && styles.emailRowFocused,
-                emailError ? styles.emailRowError : null,
-              ]}
-            >
-              <TextInput
-                style={styles.emailInput}
-                placeholder="Enter your Email..."
-                placeholderTextColor="#94A3B8"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="next"
-                value={email}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (emailError) setEmailError(null);
-                }}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                onSubmitEditing={handleEmailContinue}
-              />
-              <TouchableOpacity
-                style={styles.sendButton}
-                onPress={handleEmailContinue}
-                activeOpacity={0.75}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                accessibilityRole="button"
-                accessibilityLabel="Continue with email"
-              >
-                <SendHorizontal
-                  size={22}
-                  color={emailFocused ? '#081B3E' : '#9A7228'}
-                  strokeWidth={2.2}
-                />
-              </TouchableOpacity>
-            </View>
+          {/* Thin Centered Gold Accent Bar */}
+          <View style={styles.goldDivider} />
 
-            {emailError ? (
-              <Text style={styles.errorText}>{emailError}</Text>
-            ) : null}
-
-            {/* Existing Password Users Sign In Link */}
-            <View style={styles.signInRow}>
-              <Text style={styles.signInPrompt}>Already have an account? </Text>
-              <Link href="/(auth)/login" asChild>
-                <TouchableOpacity activeOpacity={0.7}>
-                  <Text style={styles.signInLink}>Sign In</Text>
-                </TouchableOpacity>
-              </Link>
-            </View>
+          {/* Eyebrow Pill */}
+          <View style={styles.eyebrowBadge}>
+            <Text style={styles.eyebrowBadgeText}>WELCOME TO MSGI ONE</Text>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+
+          {/* Greeting Headline */}
+          <Text style={styles.greetingHeadline}>
+            Welcome & Greetings, MSGI Family!
+          </Text>
+
+          {/* Concise Subtext */}
+          <Text style={styles.greetingSubtext}>
+            Connect with students, alumni, and faculty—explore mentorship, career opportunities, and campus updates in one unified hub.
+          </Text>
+        </View>
+
+        {/* SECTION 2 — Merged "OUR LEGACY" Editorial Card (Matching Navy & Gold Theme) */}
+        <View style={styles.legacyCard}>
+          {/* Eyebrow Row */}
+          <View style={styles.legacyEyebrowRow}>
+            <View style={styles.legacyGoldBar} />
+            <Text style={styles.legacyEyebrowText}>OUR LEGACY</Text>
+          </View>
+
+          {/* Two-Tone Headline */}
+          <Text style={styles.legacyHeadlineLine1}>
+            75 Years of Educational Legacy.
+          </Text>
+          <Text style={styles.legacyHeadlineLine2}>
+            25 Years of Engineering Excellence.
+          </Text>
+
+          {/* Sub-headline */}
+          <Text style={styles.legacySubheadline}>
+            A legacy that shaped generations. An ecosystem designed for the future.
+          </Text>
+
+          {/* Body Copy */}
+          <Text style={styles.legacyBody}>
+            Set across 15 acres in the heart of the city, MSGI brings learning, innovation and opportunity together.
+          </Text>
+        </View>
+
+        {/* SECTION 3 — Final "Get Started" CTA Button (At the Very Bottom) */}
+        <TouchableOpacity
+          style={styles.ctaButton}
+          activeOpacity={0.85}
+          onPress={() => router.push('/(auth)/login')}
+        >
+          <Text style={styles.ctaButtonText}>Get Started</Text>
+        </TouchableOpacity>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -129,74 +109,175 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FAFAFC',
   },
-  keyboardView: {
+  container: {
     flex: 1,
+    backgroundColor: '#FAFAFC',
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 26,
-    paddingTop: 28,
-    paddingBottom: 32,
-    justifyContent: 'center',
+    backgroundColor: '#FAFAFC',
+    paddingHorizontal: 24,
+    paddingTop: 16,
   },
-  innerContainer: {
-    width: '100%',
-    maxWidth: 440,
-    alignSelf: 'center',
+
+  /* SECTION 1 — Hero Section */
+  heroSection: {
+    alignItems: 'center',
   },
-  heading: {
-    color: '#1E293B',
+  emblem: {
+    width: 165,
+    height: 165,
+    marginBottom: 16,
+  },
+  institutionTitle: {
     fontSize: 20,
-    fontWeight: '600',
-    lineHeight: 27,
-    marginTop: 32,
-    marginBottom: 18,
+    fontWeight: '700',
+    color: '#081B3E',
+    textAlign: 'center',
+    lineHeight: 25,
+    letterSpacing: -0.2,
   },
-  emailRow: {
+  institutionSubtitle1: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#334155',
+    textAlign: 'center',
+    marginTop: 6,
+    lineHeight: 18,
+  },
+  institutionSubtitle2: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#9A7228',
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 17,
+  },
+  goldDivider: {
+    width: 56,
+    height: 2,
+    backgroundColor: '#B68B38',
+    marginVertical: 20,
+    borderRadius: 1,
+  },
+  eyebrowBadge: {
+    backgroundColor: 'rgba(182, 139, 56, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(182, 139, 56, 0.35)',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 20,
+    marginBottom: 14,
+  },
+  eyebrowBadgeText: {
+    color: '#081B3E',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  greetingHeadline: {
+    color: '#081B3E',
+    fontSize: 25,
+    fontWeight: '800',
+    textAlign: 'center',
+    lineHeight: 32,
+    marginBottom: 12,
+  },
+  greetingSubtext: {
+    color: '#475569',
+    fontSize: 14.5,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 22,
+    maxWidth: 340,
+  },
+
+  /* SECTION 2 — "OUR LEGACY" Editorial Card */
+  legacyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(182, 139, 56, 0.28)',
+    marginTop: 28,
+    shadowColor: '#081B3E',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  legacyEyebrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#CBD5E1',
-    paddingBottom: 6,
+    marginBottom: 12,
   },
-  emailRowFocused: {
-    borderBottomColor: '#081B3E',
+  legacyGoldBar: {
+    width: 24,
+    height: 2,
+    backgroundColor: '#B68B38',
+    marginRight: 8,
+    borderRadius: 1,
   },
-  emailRowError: {
-    borderBottomColor: '#B91C1C',
+  legacyEyebrowText: {
+    color: '#9A7228',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 1.4,
+    textTransform: 'uppercase',
   },
-  emailInput: {
-    flex: 1,
-    fontSize: 16,
-    color: '#0F172A',
-    paddingVertical: 8,
-    paddingRight: 10,
+  legacyHeadlineLine1: {
+    color: '#081B3E',
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 29,
+    letterSpacing: -0.3,
   },
-  sendButton: {
-    padding: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
+  legacyHeadlineLine2: {
+    color: '#9A7228',
+    fontSize: 22,
+    fontWeight: '800',
+    lineHeight: 29,
+    letterSpacing: -0.3,
+    marginTop: 2,
   },
-  errorText: {
-    color: '#B91C1C',
-    fontSize: 12.5,
-    fontWeight: '500',
+  legacySubheadline: {
+    color: '#1E293B',
+    fontSize: 14.5,
+    fontWeight: '600',
+    lineHeight: 21,
+    marginTop: 12,
+  },
+  legacyBody: {
+    color: '#475569',
+    fontSize: 13.5,
+    fontWeight: '400',
+    lineHeight: 20,
     marginTop: 8,
   },
-  signInRow: {
-    flexDirection: 'row',
+
+  /* SECTION 3 — CTA Button */
+  ctaButton: {
+    backgroundColor: '#081B3E',
+    borderWidth: 1.5,
+    borderColor: '#B68B38',
+    borderRadius: 999,
+    paddingVertical: 16,
+    paddingHorizontal: 36,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 28,
+    shadowColor: '#081B3E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 4,
+    width: '100%',
   },
-  signInPrompt: {
-    color: '#64748B',
-    fontSize: 13.5,
-  },
-  signInLink: {
-    color: '#081B3E',
-    fontSize: 13.5,
+  ctaButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
     fontWeight: '700',
-    textDecorationLine: 'underline',
+    letterSpacing: 0.4,
   },
 });

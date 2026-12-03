@@ -33,6 +33,11 @@ import { supabase } from '@/lib/supabase';
 import { Profile, Connection, IntentTag } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
+import { formatLocationString } from '@/utils/locationParser';
+import {
+  canPerformInteractiveActions,
+  promptPendingVerification,
+} from '@/utils/permissions';
 
 const INTENT_TAGS: { label: string; value: IntentTag }[] = [
   { label: 'Mentorship', value: 'mentorship' },
@@ -45,8 +50,9 @@ const INTENT_TAGS: { label: string; value: IntentTag }[] = [
 export default function PublicProfileScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user } = useAuth();
+  const { user, profile: currentProfile } = useAuth();
   const insets = useSafeAreaInsets();
+  const isInteractive = canPerformInteractiveActions(currentProfile);
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -76,11 +82,21 @@ export default function PublicProfileScreen() {
           verification_status,
           department_id,
           batch_year,
+          graduation_year,
           current_year,
+          degree_program,
           avatar_url,
           bio,
+          profession,
           company,
           designation,
+          industry_domain,
+          is_entrepreneur,
+          startup_name,
+          higher_studies,
+          open_to_mentorship,
+          district,
+          state,
           city,
           country,
           skills,
@@ -125,6 +141,10 @@ export default function PublicProfileScreen() {
   // Handle Connect
   const handleSubmitConnect = async () => {
     if (!user || !profile) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     try {
       setSendingConnect(true);
       const { data, error } = await supabase
@@ -246,6 +266,20 @@ export default function PublicProfileScreen() {
   const isVerified = profile.role === 'alumni' && profile.verification_status === 'verified';
   const roleDisplay = getRoleDisplayLabel(profile.role, profile.verification_status);
   const isSelf = user?.id === profile.id;
+  const displayBatchYear = profile.graduation_year ?? profile.batch_year;
+  const careerHeadline = profile.profession
+    ? profile.company
+      ? `${profile.profession} at ${profile.company}`
+      : profile.profession
+    : profile.company
+    ? profile.designation
+      ? `${profile.designation} at ${profile.company}`
+      : profile.company
+    : profile.designation || null;
+  const hasLocation = Boolean(
+    profile.district || profile.state || profile.country || profile.city
+  );
+  const formattedLocation = hasLocation ? formatLocationString(profile) : null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -299,29 +333,25 @@ export default function PublicProfileScreen() {
                 <Text style={styles.deptPillText}>{profile.departments.code}</Text>
               </View>
             )}
-            {profile.batch_year && (
+            {displayBatchYear && (
               <View style={styles.deptPill}>
                 <Calendar size={12} color={BrandColors.primary} />
-                <Text style={styles.deptPillText}>Class of {profile.batch_year}</Text>
+                <Text style={styles.deptPillText}>Class of {displayBatchYear}</Text>
               </View>
             )}
           </View>
 
-          {profile.company && (
+          {careerHeadline && (
             <View style={styles.companyRow}>
               <Briefcase size={14} color={Colors.light.textSecondary} />
-              <Text style={styles.companyText}>
-                {profile.designation ? `${profile.designation} at ` : ''}{profile.company}
-              </Text>
+              <Text style={styles.companyText}>{careerHeadline}</Text>
             </View>
           )}
 
-          {(profile.district || profile.city) && (
+          {formattedLocation && (
             <View style={styles.locationRow}>
               <MapPin size={14} color={Colors.light.textSecondary} />
-              <Text style={styles.locationText}>
-                {profile.district || profile.city}, {profile.state || 'Tamil Nadu'}{profile.country ? `, ${profile.country}` : ''}
-              </Text>
+              <Text style={styles.locationText}>{formattedLocation}</Text>
             </View>
           )}
 
@@ -330,9 +360,13 @@ export default function PublicProfileScreen() {
             <View style={styles.actionRow}>
               {connection?.status === 'accepted' ? (
                 <TouchableOpacity
-                  style={styles.messageButton}
+                  style={[styles.messageButton, !isInteractive && { opacity: 0.55 }]}
                   onPress={async () => {
                     if (!user) return;
+                    if (!isInteractive) {
+                      promptPendingVerification(() => router.push('/(tabs)/profile'));
+                      return;
+                    }
                     try {
                       const conversationId = await getOrCreateDirectConversation(profile.id);
                       router.push({
@@ -356,8 +390,14 @@ export default function PublicProfileScreen() {
                 </View>
               ) : (
                 <TouchableOpacity
-                  style={styles.connectButton}
-                  onPress={() => setConnectModalVisible(true)}
+                  style={[styles.connectButton, !isInteractive && { opacity: 0.55 }]}
+                  onPress={() => {
+                    if (!isInteractive) {
+                      promptPendingVerification(() => router.push('/(tabs)/profile'));
+                      return;
+                    }
+                    setConnectModalVisible(true);
+                  }}
                 >
                   <UserPlus size={16} color="#FFFFFF" strokeWidth={2.2} />
                   <Text style={styles.connectButtonText}>Connect</Text>
@@ -396,6 +436,100 @@ export default function PublicProfileScreen() {
           </View>
         )}
 
+        {/* Alumni Pathways Badges */}
+        {(profile.open_to_mentorship ||
+          profile.is_entrepreneur ||
+          Boolean(profile.higher_studies)) && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionHeader}>Alumni Pathways & Availability</Text>
+            <View style={styles.pathwayBadgeWrap}>
+              {profile.open_to_mentorship && (
+                <View style={[styles.pathwayPill, styles.mentorshipPill]}>
+                  <Sparkles size={13} color="#15803D" />
+                  <Text style={[styles.pathwayPillText, { color: '#15803D' }]}>
+                    Open to Mentorship
+                  </Text>
+                </View>
+              )}
+              {profile.is_entrepreneur && (
+                <View style={[styles.pathwayPill, styles.founderPill]}>
+                  <Briefcase size={13} color="#9A3412" />
+                  <Text style={[styles.pathwayPillText, { color: '#9A3412' }]}>
+                    {profile.startup_name
+                      ? `Entrepreneur • ${profile.startup_name}`
+                      : 'Entrepreneur / Founder'}
+                  </Text>
+                </View>
+              )}
+              {Boolean(profile.higher_studies) && (
+                <View style={[styles.pathwayPill, styles.studiesPill]}>
+                  <Calendar size={13} color="#1D4ED8" />
+                  <Text style={[styles.pathwayPillText, { color: '#1D4ED8' }]}>
+                    Higher Studies: {profile.higher_studies}
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+
+        {/* Career & Location Details */}
+        {(profile.industry_domain ||
+          profile.profession ||
+          profile.company ||
+          profile.designation ||
+          formattedLocation) && (
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionHeader}>Career & Location</Text>
+            {profile.industry_domain && (
+              <>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Industry Domain</Text>
+                  <Text style={styles.infoValue}>{profile.industry_domain}</Text>
+                </View>
+                {(profile.profession ||
+                  profile.designation ||
+                  profile.company ||
+                  formattedLocation) && <View style={styles.divider} />}
+              </>
+            )}
+            {profile.profession && (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Profession</Text>
+                <Text style={styles.infoValue}>{profile.profession}</Text>
+              </View>
+            )}
+            {profile.profession &&
+              (profile.company || profile.designation || formattedLocation) && (
+                <View style={styles.divider} />
+              )}
+            {profile.designation && (
+              <>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Designation</Text>
+                  <Text style={styles.infoValue}>{profile.designation}</Text>
+                </View>
+                {(profile.company || formattedLocation) && <View style={styles.divider} />}
+              </>
+            )}
+            {profile.company && (
+              <>
+                <View style={styles.infoRow}>
+                  <Text style={styles.infoLabel}>Company</Text>
+                  <Text style={styles.infoValue}>{profile.company}</Text>
+                </View>
+                {formattedLocation && <View style={styles.divider} />}
+              </>
+            )}
+            {formattedLocation && (
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Location</Text>
+                <Text style={styles.infoValue}>{formattedLocation}</Text>
+              </View>
+            )}
+          </View>
+        )}
+
         {/* Academic Affiliation */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeader}>Institutional Affiliation</Text>
@@ -410,10 +544,21 @@ export default function PublicProfileScreen() {
               {profile.departments ? `${profile.departments.code} - ${profile.departments.name}` : 'Not Specified'}
             </Text>
           </View>
+          {profile.degree_program && (
+            <>
+              <View style={styles.divider} />
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>Course / Degree</Text>
+                <Text style={styles.infoValue}>{profile.degree_program}</Text>
+              </View>
+            </>
+          )}
           <View style={styles.divider} />
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Batch Year</Text>
-            <Text style={styles.infoValue}>{profile.batch_year ? `Class of ${profile.batch_year}` : 'N/A'}</Text>
+            <Text style={styles.infoLabel}>
+              {profile.role === 'faculty' ? 'Year of Joining' : 'Batch / Graduation Year'}
+            </Text>
+            <Text style={styles.infoValue}>{displayBatchYear ? `Class of ${displayBatchYear}` : 'N/A'}</Text>
           </View>
         </View>
       </ScrollView>
@@ -627,6 +772,9 @@ const styles = StyleSheet.create({
   },
   pillRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    alignItems: 'center',
     gap: 8,
     marginTop: 6,
   },
@@ -910,5 +1058,31 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.6,
+  },
+  pathwayBadgeWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  pathwayPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+  },
+  mentorshipPill: {
+    backgroundColor: '#DCFCE7',
+  },
+  founderPill: {
+    backgroundColor: '#FFEDD5',
+  },
+  studiesPill: {
+    backgroundColor: '#DBEAFE',
+  },
+  pathwayPillText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

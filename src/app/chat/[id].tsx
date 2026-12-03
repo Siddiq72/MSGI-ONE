@@ -29,6 +29,10 @@ import { supabase } from '@/lib/supabase';
 import { Message, Profile } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 import { getRoleDisplayLabel, isValidUUID, getOrCreateDirectConversation } from '@/lib/chat';
+import {
+  canPerformInteractiveActions,
+  promptPendingVerification,
+} from '@/utils/permissions';
 
 export interface ChatMessageItem extends Message {
   clientKey?: string;
@@ -91,6 +95,7 @@ export default function ChatRoomScreen() {
 
   const { user, profile: currentProfile } = useAuth();
   const insets = useSafeAreaInsets();
+  const isInteractive = canPerformInteractiveActions(currentProfile);
 
   const isCohortGroup = isGroup === 'true';
 
@@ -411,6 +416,10 @@ export default function ChatRoomScreen() {
 
   // Send message
   const handleSendMessage = async () => {
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     if (!inputText.trim() || !user || !resolvedId || !isValidUUID(resolvedId)) {
       if (!resolvedId || !isValidUUID(resolvedId)) {
         Alert.alert('Session Error', 'Connecting to chat session... Please retry in a moment.');
@@ -664,31 +673,43 @@ export default function ChatRoomScreen() {
         )}
 
         {/* Bottom Composer Bar */}
-        <View style={styles.composerWrapper}>
-          <TextInput
-            style={styles.composerInput}
-            placeholder="Type an institutional message..."
-            placeholderTextColor={Colors.light.textMuted}
-            value={inputText}
-            onChangeText={setInputText}
-            multiline={true}
-            maxLength={1000}
-            textAlignVertical="center"
-            onFocus={() => scrollToBottom(true)}
-          />
+        {isInteractive ? (
+          <View style={styles.composerWrapper}>
+            <TextInput
+              style={styles.composerInput}
+              placeholder="Type an institutional message..."
+              placeholderTextColor={Colors.light.textMuted}
+              value={inputText}
+              onChangeText={setInputText}
+              multiline={true}
+              maxLength={1000}
+              textAlignVertical="center"
+              onFocus={() => scrollToBottom(true)}
+            />
+            <TouchableOpacity
+              style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
+              onPress={handleSendMessage}
+              disabled={!inputText.trim() || sending}
+              activeOpacity={0.85}
+            >
+              {sending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Send size={18} color="#FFFFFF" strokeWidth={2.2} />
+              )}
+            </TouchableOpacity>
+          </View>
+        ) : (
           <TouchableOpacity
-            style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
-            onPress={handleSendMessage}
-            disabled={!inputText.trim() || sending}
+            style={styles.viewOnlyComposerBar}
+            onPress={() => router.push('/(tabs)/profile')}
             activeOpacity={0.85}
           >
-            {sending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <Send size={18} color="#FFFFFF" strokeWidth={2.2} />
-            )}
+            <Text style={styles.viewOnlyComposerText}>
+              View-Only Mode: Messaging is locked until Admin verification. Tap here to upload your Degree Certificate on Profile.
+            </Text>
           </TouchableOpacity>
-        </View>
+        )}
       </View>
 
       {/* REPORT MODAL */}
@@ -976,5 +997,22 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     opacity: 0.6,
+  },
+  viewOnlyComposerBar: {
+    marginHorizontal: Spacing.three,
+    marginBottom: Spacing.two,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  viewOnlyComposerText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#92400E',
+    textAlign: 'center',
+    lineHeight: 18,
   },
 });

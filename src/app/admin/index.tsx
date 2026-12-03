@@ -544,6 +544,8 @@ export default function AdminConsoleScreen() {
           style={styles.refreshTouch}
           onPress={loadData}
           disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel="Refresh queues"
         >
           <RotateCw size={20} color={BrandColors.primary} />
         </TouchableOpacity>
@@ -554,28 +556,40 @@ export default function AdminConsoleScreen() {
         <TouchableOpacity
           style={[styles.tabButton, activeTab === 'alumni' && styles.tabButtonActive]}
           onPress={() => setActiveTab('alumni')}
+          activeOpacity={0.75}
         >
           <GraduationCap
-            size={16}
+            size={15}
             color={activeTab === 'alumni' ? BrandColors.primary : Colors.light.textSecondary}
           />
           <Text
             style={[styles.tabText, activeTab === 'alumni' && styles.tabTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit={true}
+            minimumFontScale={0.85}
           >
             Alumni ({alumniQueue.length})
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.tabButton, activeTab === 'opportunities' && styles.tabButtonActive]}
+          style={[
+            styles.tabButton,
+            styles.opportunitiesTabButton,
+            activeTab === 'opportunities' && styles.tabButtonActive,
+          ]}
           onPress={() => setActiveTab('opportunities')}
+          activeOpacity={0.75}
         >
           <Briefcase
-            size={16}
+            size={15}
             color={activeTab === 'opportunities' ? BrandColors.primary : Colors.light.textSecondary}
           />
           <Text
             style={[styles.tabText, activeTab === 'opportunities' && styles.tabTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit={true}
+            minimumFontScale={0.85}
           >
             Opportunities ({oppsQueue.length})
           </Text>
@@ -584,13 +598,17 @@ export default function AdminConsoleScreen() {
         <TouchableOpacity
           style={[styles.tabButton, activeTab === 'reports' && styles.tabButtonActive]}
           onPress={() => setActiveTab('reports')}
+          activeOpacity={0.75}
         >
           <Flag
-            size={16}
+            size={15}
             color={activeTab === 'reports' ? BrandColors.primary : Colors.light.textSecondary}
           />
           <Text
             style={[styles.tabText, activeTab === 'reports' && styles.tabTextActive]}
+            numberOfLines={1}
+            adjustsFontSizeToFit={true}
+            minimumFontScale={0.85}
           >
             Reports ({reportsQueue.length})
           </Text>
@@ -1031,32 +1049,46 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   refreshTouch: {
-    padding: 6,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabBar: {
+    width: '100%',
     flexDirection: 'row',
+    alignItems: 'stretch',
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.border,
-    paddingHorizontal: Spacing.three,
+    paddingHorizontal: 12,
+    gap: 8,
   },
   tabButton: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
+    paddingHorizontal: 4,
     paddingVertical: 12,
     borderBottomWidth: 2,
     borderBottomColor: 'transparent',
+  },
+  opportunitiesTabButton: {
+    flex: 1.35,
   },
   tabButtonActive: {
     borderBottomColor: BrandColors.primary,
   },
   tabText: {
-    fontSize: 13,
+    flexShrink: 1,
+    fontSize: 12.5,
     fontWeight: '600',
     color: Colors.light.textSecondary,
+    textAlign: 'center',
   },
   tabTextActive: {
     color: BrandColors.primary,

@@ -32,6 +32,10 @@ import { supabase } from '@/lib/supabase';
 import { Connection, Profile } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 import { getRoleDisplayLabel, getOrCreateDirectConversation } from '@/lib/chat';
+import {
+  canPerformInteractiveActions,
+  promptPendingVerification,
+} from '@/utils/permissions';
 
 type ChatTab = 'direct' | 'cohorts';
 
@@ -263,8 +267,14 @@ export default function MessagesScreen() {
     };
   }, [loadConnections, loadCohortGroups]);
 
+  const isInteractive = canPerformInteractiveActions(profile);
+
   const handleOpenDirectChat = async (other: Profile) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     try {
       const conversationId = await getOrCreateDirectConversation(other.id);
       router.push({
@@ -287,6 +297,10 @@ export default function MessagesScreen() {
   // Join a Cohort Group action
   const handleJoinGroup = async (group: CohortGroupItem) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     try {
       // 1. Insert into public.conversation_participants
       const { error: partErr } = await supabase
@@ -319,6 +333,10 @@ export default function MessagesScreen() {
 
   // Create a new Cohort Group
   const handleCreateGroup = async () => {
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     if (!groupTitle.trim()) {
       Alert.alert('Group Title Required', 'Please enter a name for the new cohort group.');
       return;
@@ -408,8 +426,14 @@ export default function MessagesScreen() {
             <Text style={styles.headerSubtitle}>Direct Mentorship & Cohort Channels</Text>
           </View>
           <TouchableOpacity
-            style={styles.createGroupButton}
-            onPress={() => setCreateModalVisible(true)}
+            style={[styles.createGroupButton, !isInteractive && { opacity: 0.55 }]}
+            onPress={() => {
+              if (!isInteractive) {
+                promptPendingVerification(() => router.push('/(tabs)/profile'));
+                return;
+              }
+              setCreateModalVisible(true);
+            }}
             activeOpacity={0.8}
           >
             <Plus size={16} color="#FFFFFF" strokeWidth={2.5} />
@@ -417,6 +441,27 @@ export default function MessagesScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      {!isInteractive && (
+        <TouchableOpacity
+          onPress={() => router.push('/(tabs)/profile')}
+          activeOpacity={0.85}
+          style={{
+            marginHorizontal: Spacing.four,
+            marginTop: Spacing.two,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            borderRadius: BorderRadius.md,
+            backgroundColor: '#FEF3C7',
+            borderWidth: 1,
+            borderColor: '#FDE68A',
+          }}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#92400E', lineHeight: 18 }}>
+            View-Only Mode: Messaging and Cohort Group creation are locked until verified. Tap here to upload your Degree Certificate on Profile.
+          </Text>
+        </TouchableOpacity>
+      )}
 
       {/* Segmented Tab Bar */}
       <View style={styles.tabBar}>

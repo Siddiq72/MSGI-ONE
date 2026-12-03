@@ -1,18 +1,22 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Platform, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Home,
   Users,
   Briefcase,
   MessageSquare,
+  ShieldCheck,
   UserCircle,
 } from 'lucide-react-native';
 import { BrandColors, Colors } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
+import { canManageVerifications } from '@/utils/permissions';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { profile } = useAuth();
+  const showVerificationsTab = canManageVerifications(profile);
   const bottomInset = Math.max(insets.bottom, 12);
 
   return (
@@ -21,6 +25,7 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarActiveTintColor: BrandColors.primary,
         tabBarInactiveTintColor: Colors.light.textSecondary,
+        tabBarAllowFontScaling: false,
         tabBarStyle: {
           backgroundColor: '#FFFFFF',
           borderTopColor: Colors.light.border,
@@ -35,10 +40,10 @@ export default function TabsLayout() {
           shadowRadius: 8,
         },
         tabBarItemStyle: {
-          paddingHorizontal: 2,
+          paddingHorizontal: 0,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 10,
           fontWeight: '600',
           marginTop: 2,
         },
@@ -65,23 +70,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="opportunities"
         options={{
-          title: 'Opportunities',
-          tabBarLabel: ({ color }) => (
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.85}
-              style={{
-                color,
-                fontSize: 11,
-                fontWeight: '600',
-                marginTop: 2,
-                textAlign: 'center',
-              }}
-            >
-              Opportunities
-            </Text>
-          ),
+          title: 'Jobs',
           tabBarIcon: ({ color, size }) => (
             <Briefcase size={size || 22} color={color} strokeWidth={2} />
           ),
@@ -90,9 +79,19 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="messages"
         options={{
-          title: 'Messages',
+          title: 'Chats',
           tabBarIcon: ({ color, size }) => (
             <MessageSquare size={size || 22} color={color} strokeWidth={2} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="verifications"
+        options={{
+          title: 'Verify',
+          href: showVerificationsTab ? '/(tabs)/verifications' : null,
+          tabBarIcon: ({ color, size }) => (
+            <ShieldCheck size={size || 22} color={color} strokeWidth={2} />
           ),
         }}
       />

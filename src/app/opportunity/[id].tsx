@@ -43,13 +43,18 @@ import {
 } from '@/types/database';
 import { BrandColors, Colors, BorderRadius, Spacing } from '@/constants/theme';
 import { getOrCreateDirectConversation } from '@/lib/chat';
-import { formatPosterRoleLabel } from '@/utils/permissions';
+import {
+  canPerformInteractiveActions,
+  formatPosterRoleLabel,
+  promptPendingVerification,
+} from '@/utils/permissions';
 
 export default function OpportunityDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user, profile } = useAuth();
   const insets = useSafeAreaInsets();
+  const isInteractive = canPerformInteractiveActions(profile);
 
   const [loading, setLoading] = useState(true);
   const [opportunity, setOpportunity] = useState<Opportunity | null>(null);
@@ -211,6 +216,10 @@ export default function OpportunityDetailScreen() {
 
   // Submit Application
   const handleSubmitApplication = async () => {
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     if (!pitchNote.trim()) {
       Alert.alert('Required', 'Please write a brief pitch or introduction explaining your interest and qualifications.');
       return;
@@ -307,6 +316,10 @@ export default function OpportunityDetailScreen() {
   // Message Creator or Applicant
   const handleStartDirectChat = async (targetUserId: string, targetName: string) => {
     if (!user) return;
+    if (!isInteractive) {
+      promptPendingVerification(() => router.push('/(tabs)/profile'));
+      return;
+    }
     try {
       const convId = await getOrCreateDirectConversation(targetUserId);
       router.push({
@@ -658,11 +671,19 @@ export default function OpportunityDetailScreen() {
       {!canManageApplicants && !existingApplication && (
         <View style={[styles.footerBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <TouchableOpacity
-            style={styles.applyNowButton}
-            onPress={() => setApplyModalVisible(true)}
+            style={[styles.applyNowButton, !isInteractive && { opacity: 0.55 }]}
+            onPress={() => {
+              if (!isInteractive) {
+                promptPendingVerification(() => router.push('/(tabs)/profile'));
+                return;
+              }
+              setApplyModalVisible(true);
+            }}
           >
             <Send size={18} color="#FFFFFF" />
-            <Text style={styles.applyNowButtonText}>Apply for Opportunity</Text>
+            <Text style={styles.applyNowButtonText}>
+              {isInteractive ? 'Apply for Opportunity' : 'Apply Locked (View-Only Mode)'}
+            </Text>
           </TouchableOpacity>
         </View>
       )}
